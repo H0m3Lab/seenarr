@@ -4,6 +4,7 @@ import { post } from '../api';
 
 export function Login() {
   const qc = useQueryClient();
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -13,7 +14,7 @@ export function Login() {
     setBusy(true);
     setError('');
     try {
-      await post('/login', { password });
+      await post('/login', { username, password });
       await qc.invalidateQueries({ queryKey: ['me'] });
     } catch (err) {
       setError((err as Error).message);
@@ -25,11 +26,15 @@ export function Login() {
     <form className="login" onSubmit={submit}>
       <h1>Seenarr</h1>
       <label>
+        Username
+        <input type="text" autoFocus autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={(e) => setUsername(e.target.value)} />
+      </label>
+      <label>
         Password
-        <input type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </label>
       {error && <p className="error">{error}</p>}
-      <button className="primary" disabled={busy || !password}>Sign in</button>
+      <button className="primary" disabled={busy || !username || !password}>Sign in</button>
     </form>
   );
 }

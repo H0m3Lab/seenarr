@@ -77,9 +77,15 @@ export function registerRoutes(app: FastifyInstance) {
   });
 
   app.post('/api/v1/login', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (req, reply) => {
-    const { password } = z.object({ password: z.string().min(1).max(1000) }).parse(req.body);
+    const { username, password } = z
+      .object({ username: z.string().min(1).max(200), password: z.string().min(1).max(1000) })
+      .parse(req.body);
     if (!config.passwordHash) throw fail(503, 'No password has been set');
-    if (!(await verify(config.passwordHash, password))) throw fail(401, 'Wrong password');
+    // Always run the hash check so a wrong username takes as long as a wrong password.
+    const given = sha(username.trim().toLowerCase());
+    const userOk = timingSafeEqual(Buffer.from(given), Buffer.from(sha(config.username.toLowerCase())));
+    const passOk = await verify(config.passwordHash, password);
+    if (!userOk || !passOk) throw fail(401, 'Wrong username or password');
     const token = randomBytes(32).toString('base64url');
     const expires = new Date(Date.now() + SESSION_DAYS * 86400000);
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(nowIso());

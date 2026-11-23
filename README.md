@@ -45,6 +45,7 @@ HTTPS, set `COOKIE_SECURE=true`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `LOGIN_USERNAME` | `admin` | login username (not case-sensitive) |
 | `PASSWORD_HASH_B64` | | login password hash (see above; base64 so Compose can't mangle the `$` signs) |
 | `SONARR_URL`, `SONARR_API_KEY` | | your Sonarr (Settings → General → API Key). Read-only use |
 | `PLEX_URL`, `PLEX_TOKEN` | | your Plex server and a Plex token. Read-only use |

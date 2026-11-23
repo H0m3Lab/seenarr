@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Login now asks for a username as well as the password. The username comes from
+  `LOGIN_USERNAME` (default `admin`, not case-sensitive). Wrong username or password gives one
+  shared error message.
+
 ## [0.1.1] - 2026-11-19
 
 Security update. No changes to settings or data; upgrading is a rebuild (`docker compose build && docker compose up -d`).

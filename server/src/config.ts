@@ -7,6 +7,7 @@ export const config = {
   dataDir: process.env.DATA_DIR ?? '/data',
   port: num('PORT', 3000),
   cookieSecure: process.env.COOKIE_SECURE === 'true',
+  username: (process.env.LOGIN_USERNAME ?? '').trim() || 'admin',
   passwordHash: process.env.PASSWORD_HASH_B64
     ? Buffer.from(process.env.PASSWORD_HASH_B64, 'base64').toString('utf8')
     : '',
