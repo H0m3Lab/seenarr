@@ -7,6 +7,10 @@ export const config = {
   dataDir: process.env.DATA_DIR ?? '/data',
   port: num('PORT', 3000),
   cookieSecure: process.env.COOKIE_SECURE === 'true',
+  // Only trust X-Forwarded-For/-Proto from a reverse proxy you name: otherwise any client could pick its own IP
+  // and get around the login rate limit. '' = no proxy; 'true' = trust every hop; a number = hops; else IPs/CIDRs.
+  trustProxy: ((v: string): boolean | number | string =>
+    v === '' || v === 'false' ? false : v === 'true' ? true : /^\d+$/.test(v) ? Number(v) : v)((process.env.TRUST_PROXY ?? '').trim()),
   username: (process.env.LOGIN_USERNAME ?? '').trim() || 'admin',
   passwordHash: process.env.PASSWORD_HASH_B64
     ? Buffer.from(process.env.PASSWORD_HASH_B64, 'base64').toString('utf8')

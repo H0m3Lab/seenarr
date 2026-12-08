@@ -314,12 +314,12 @@ export async function syncPlex() {
   db.transaction(() => {
     db.prepare('UPDATE episodes SET in_plex = 0 WHERE in_plex = 1').run();
     const setInPlex = db.prepare('UPDATE episodes SET in_plex = 1 WHERE id = ?');
-    const assignedEpisode = db.prepare(`SELECT episode_id FROM unmatched_watches WHERE source = 'plex' AND status = 'matched' AND source_key LIKE ? LIMIT 1`).pluck();
+    const assignedEpisode = db.prepare(`SELECT episode_id FROM unmatched_watches WHERE source = 'plex' AND status = 'matched' AND source_key LIKE ? ESCAPE '\\' LIMIT 1`).pluck();
     for (const e of episodes) {
       const look = lookups.get(e.grandparentRatingKey ?? '');
       const m = matchEpisode(e, look?.showId ?? null);
       // An episode you assigned by hand is available through that same Plex item.
-      const assigned = m.episodeId ?? (assignedEpisode.get(`${e.guid ?? e.ratingKey}:%`) as number | undefined) ?? null;
+      const assigned = m.episodeId ?? (assignedEpisode.get(`${String(e.guid ?? e.ratingKey).replace(/[\\%_]/g, '\\$&')}:%`) as number | undefined) ?? null;
       if (assigned !== null) {
         setInPlex.run(assigned);
         counts.inPlex++;

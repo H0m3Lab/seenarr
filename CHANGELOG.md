@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
+### Security
+- The server trusted `X-Forwarded-For` from anyone, so a client could send a new fake IP with every login
+  attempt and get around the login rate limit (10 per 5 minutes). Forwarded headers are now ignored unless
+  the new `TRUST_PROXY` names your reverse proxy. **Behind a reverse proxy, set `TRUST_PROXY`** (else every
+  user shares the proxy's IP for the rate limit).
+- A login over HTTPS (seen directly or through a trusted proxy) now always gets a secure cookie, even with
+  `COOKIE_SECURE` unset.
+
+### Fixed
+- A sync whose first database write failed (database locked or disk full) stopped every later sync until a
+  restart, and could crash the server with an unhandled rejection. Each run is now isolated and the queue
+  always continues.
+- A Plex item id containing `%` or `_` could mark the wrong episode as available in Plex (SQL `LIKE`
+  wildcards); they are now matched literally.
+
 ### Changed
 - Login now asks for a username as well as the password. The username comes from
   `LOGIN_USERNAME` (default `admin`, not case-sensitive). Wrong username or password gives one

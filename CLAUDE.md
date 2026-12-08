@@ -76,7 +76,8 @@ Use `DISABLE_SCHEDULER=true` and a separate `DATA_DIR` for test copies.
 ## Security
 
 - Single-user app for a LAN or behind a reverse proxy. Login is argon2 + cookie (`COOKIE_SECURE=true`
-  behind HTTPS); login is rate limited.
+  behind HTTPS); login is rate limited
+  by `req.ip`, so `trustProxy` stays off unless `TRUST_PROXY` names the proxy.
 - The Plex webhook is protected by `PLEX_WEBHOOK_SECRET`.
 - No real IPs, host names, tokens, or personal viewing data in code, tests, or docs.
 

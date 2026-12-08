@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import Fastify from 'fastify';
+import Fastify, { type FastifyHttpOptions } from 'fastify';
+import type { Server } from 'node:http';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -16,7 +17,7 @@ const app = Fastify({
       req: (r) => ({ method: r.method, url: r.url.startsWith(WEBHOOK_PREFIX) ? `${WEBHOOK_PREFIX}[hidden]` : r.url }),
     },
   },
-  trustProxy: true,
+  trustProxy: config.trustProxy as FastifyHttpOptions<Server>['trustProxy'],
   bodyLimit: 1024 * 1024,
 });
 
@@ -55,4 +56,4 @@ app.setNotFoundHandler((req, reply) => {
 });
 
 await app.listen({ host: '0.0.0.0', port: config.port });
-startScheduler();
+startScheduler(app.log);

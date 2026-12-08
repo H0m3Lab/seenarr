@@ -76,6 +76,7 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // The limit keys on req.ip: correct only because trustProxy is off unless TRUST_PROXY names the proxy.
   app.post('/api/v1/login', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (req, reply) => {
     const { username, password } = z
       .object({ username: z.string().min(1).max(200), password: z.string().min(1).max(1000) })
@@ -90,7 +91,7 @@ export function registerRoutes(app: FastifyInstance) {
     const expires = new Date(Date.now() + SESSION_DAYS * 86400000);
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(nowIso());
     db.prepare('INSERT INTO sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)').run(sha(token), nowIso(), expires.toISOString());
-    reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.cookieSecure, expires });
+    reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.cookieSecure || req.protocol === 'https', expires });
     return { ok: true };
   });
 

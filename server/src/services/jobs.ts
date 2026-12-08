@@ -1,3 +1,4 @@
+import type { FastifyBaseLogger } from 'fastify';
 import { config } from '../config.js';
 import { db, getSetting, nowIso } from '../db.js';
 import { syncPlex } from './plex.js';
@@ -9,6 +10,8 @@ const runners: Record<Source, () => Promise<unknown>> = { sonarr: syncSonarr, me
 
 // Jobs run one at a time, in order, so a Sonarr import and a metadata pass never interleave.
 let chain: Promise<unknown> = Promise.resolve();
+// Set by startScheduler() to the app's logger; silent in tests that only call runJob().
+let log: Pick<FastifyBaseLogger, 'error'> = { error: () => {} };
 const queued = new Set<Source>();
 
 export function isBusy(source: Source) {
@@ -18,20 +21,27 @@ export function isBusy(source: Source) {
 export function runJob(source: Source): Promise<void> {
   if (queued.has(source)) return Promise.resolve();
   queued.add(source);
+  // Every step, the INSERT included, sits inside try/finally and the chain ends in .catch, so one failure
+  // (a locked or full database) can never stop every later sync or surface as an unhandled rejection.
   const run = chain.then(async () => {
-    const id = db.prepare(`INSERT INTO sync_runs (source, started_at, status) VALUES (?, ?, 'running')`).run(source, nowIso()).lastInsertRowid;
+    let id: number | bigint | undefined;
     try {
+      id = db.prepare(`INSERT INTO sync_runs (source, started_at, status) VALUES (?, ?, 'running')`).run(source, nowIso()).lastInsertRowid;
       const summary = await runners[source]();
       db.prepare(`UPDATE sync_runs SET status = 'ok', finished_at = ?, summary = ? WHERE id = ?`).run(nowIso(), JSON.stringify(summary), id);
       // New series shouldn't wait for the next metadata pass.
       if (source === 'sonarr' && (summary as { added?: number }).added) setTimeout(() => void runJob('metadata'), 0);
     } catch (err) {
-      db.prepare(`UPDATE sync_runs SET status = 'error', finished_at = ?, error = ? WHERE id = ?`).run(nowIso(), (err as Error).message, id);
+      if (id !== undefined)
+        db.prepare(`UPDATE sync_runs SET status = 'error', finished_at = ?, error = ? WHERE id = ?`).run(nowIso(), (err as Error).message, id);
+      else log.error({ err }, `sync ${source} could not start`);
     } finally {
       queued.delete(source);
-      db.prepare(`DELETE FROM sync_runs WHERE source = ? AND id NOT IN (SELECT id FROM sync_runs WHERE source = ? ORDER BY id DESC LIMIT 500)`).run(source, source);
+      try {
+        db.prepare(`DELETE FROM sync_runs WHERE source = ? AND id NOT IN (SELECT id FROM sync_runs WHERE source = ? ORDER BY id DESC LIMIT 500)`).run(source, source);
+      } catch { /* trimming old rows can wait for the next run */ }
     }
-  });
+  }).catch((err) => log.error({ err }, `sync ${source} failed`));
   chain = run;
   return run;
 }
@@ -45,7 +55,8 @@ const lastRun = (s: Source) =>
   db.prepare('SELECT started_at, status FROM sync_runs WHERE source = ? ORDER BY id DESC LIMIT 1').get(s) as { started_at: string; status: string } | undefined;
 
 /** Checks once a minute rather than holding timers, so a changed frequency applies straight away. */
-export function startScheduler() {
+export function startScheduler(logger?: Pick<FastifyBaseLogger, 'error'>) {
+  if (logger) log = logger;
   // A run cut off by a restart would otherwise look like it's still going.
   db.prepare(`UPDATE sync_runs SET status = 'error', finished_at = ?, error = 'Interrupted by restart' WHERE status = 'running'`).run(nowIso());
   if (config.disableScheduler) return;

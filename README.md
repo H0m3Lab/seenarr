@@ -38,8 +38,9 @@ docker compose up -d
 ```
 
 Open `http://<host>:8210` and log in. Then add your Sonarr and Plex details (see below), or start by adding
-shows by hand. Seenarr is single-user and meant for your LAN. If you put it behind a reverse proxy with
-HTTPS, set `COOKIE_SECURE=true`.
+shows by hand. Seenarr is single-user and meant for your LAN. If you put it behind a reverse proxy, set
+`TRUST_PROXY` to the proxy's address and, with HTTPS, `COOKIE_SECURE=true`. Over plain HTTP the session cookie
+travels unencrypted on your network.
 
 ## Settings
 
@@ -51,7 +52,8 @@ HTTPS, set `COOKIE_SECURE=true`.
 | `PLEX_URL`, `PLEX_TOKEN` | | your Plex server and a Plex token. Read-only use |
 | `PLEX_ACCOUNT_ID` | `1` | whose plays count: `1` is the Plex server owner |
 | `PLEX_WEBHOOK_SECRET` | | optional. Add the webhook URL shown on the Settings page in Plex (needs Plex Pass) |
-| `COOKIE_SECURE` | `false` | `true` when served over HTTPS |
+| `COOKIE_SECURE` | `false` | `true` when served over HTTPS (a login over HTTPS gets a secure cookie anyway) |
+| `TRUST_PROXY` | | your reverse proxy's IP or CIDR (comma-separated for several), or a hop count. Empty = no proxy: `X-Forwarded-For` is ignored, so nobody can fake their IP to get around the login limit |
 | `DATA_DIR` | `/data` | where the SQLite database lives (back it up) |
 | `TVMAZE_GAP_MS` | `700` | pause between TVmaze requests |
 | `DISABLE_SCHEDULER` | `false` | `true` turns off the background syncs (for test copies) |
