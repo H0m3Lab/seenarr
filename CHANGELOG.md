@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08
+
+### Security
+- Vite 5.4 → 6.4 (and `@vitejs/plugin-react` 4.7) for GHSA-587h-7wmj-h5pm in vite's development server.
+  Seenarr only uses Vite to build the web page, so the running app was not exposed; this clears the
+  advisory. No setting or data changes.
+
 ## [0.2.0] - 2026-12-08
 
 ### Security
@@ -60,6 +67,8 @@ First public release.
 - Docker image, example Compose file, `.env.example`, MIT license.
 - Project docs (CLAUDE.md, this changelog), CI (build, tests, Docker build, secret scan), `npm test`.
 
-[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/H0m3Lab/seenarr/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/H0m3Lab/seenarr/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/H0m3Lab/seenarr/releases/tag/v0.1.1
 [0.1.0]: https://github.com/H0m3Lab/seenarr/releases/tag/v0.1.0
