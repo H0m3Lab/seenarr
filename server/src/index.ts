@@ -7,6 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
 import { config } from './config.js';
 import { registerRoutes, WEBHOOK_PREFIX } from './routes.js';
+import { registerHostGuard } from './hostguard.js';
 import { startScheduler } from './services/jobs.js';
 
 const app = Fastify({
@@ -21,6 +22,7 @@ const app = Fastify({
   bodyLimit: 1024 * 1024,
 });
 
+registerHostGuard(app, config.allowedHosts);   // first hook: before login checks and every route
 await app.register(cookie);
 await app.register(rateLimit, { global: false });
 

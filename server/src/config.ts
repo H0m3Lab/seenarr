@@ -11,6 +11,8 @@ export const config = {
   // and get around the login rate limit. '' = no proxy; 'true' = trust every hop; a number = hops; else IPs/CIDRs.
   trustProxy: ((v: string): boolean | number | string =>
     v === '' || v === 'false' ? false : v === 'true' ? true : /^\d+$/.test(v) ? Number(v) : v)((process.env.TRUST_PROXY ?? '').trim()),
+  // Host names the page may be opened under besides IP addresses and localhost (DNS-rebinding guard), comma-separated.
+  allowedHosts: (process.env.ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
   username: (process.env.LOGIN_USERNAME ?? '').trim() || 'admin',
   passwordHash: process.env.PASSWORD_HASH_B64
     ? Buffer.from(process.env.PASSWORD_HASH_B64, 'base64').toString('utf8')

@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-08
+
+### Security
+- Host check against DNS rebinding: the app now answers only under an IP address, `localhost` or a name listed in
+  the new `ALLOWED_HOSTS` setting; any other name gets 421. **If you open Seenarr under a host name (reverse proxy),
+  add that name to `ALLOWED_HOSTS` before updating.** Found by Codebrief's weekly AI audit.
+
 ## [0.2.2] - 2026-12-08
 
 ### Security
@@ -76,7 +83,8 @@ First public release.
 - Docker image, example Compose file, `.env.example`, MIT license.
 - Project docs (CLAUDE.md, this changelog), CI (build, tests, Docker build, secret scan), `npm test`.
 
-[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/H0m3Lab/seenarr/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/H0m3Lab/seenarr/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/H0m3Lab/seenarr/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/H0m3Lab/seenarr/compare/v0.1.1...v0.2.0

@@ -15,6 +15,7 @@ services:
       TZ: America/New_York
       DATA_DIR: /data
       COOKIE_SECURE: "false"           # "true" when served over HTTPS (reverse proxy)
+      # ALLOWED_HOSTS: seenarr.example.com  # names besides IP/localhost you open it under (else 421)
       SONARR_URL: http://sonarr:8989
       PLEX_URL: http://your-plex-host:32400
       PLEX_ACCOUNT_ID: "1"             # 1 = the Plex server owner; other accounts' plays are ignored
