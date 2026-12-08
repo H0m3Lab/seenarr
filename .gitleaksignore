@@ -1,0 +1,3 @@
+# gitleaks false positives (checked 2026-12-08): the generic rule reads past an empty value into the next
+# setting's name. All values in .env.example are empty.
+5b44100df0ff76f568b9758a0c4496747719a321:.env.example:generic-api-key:3
