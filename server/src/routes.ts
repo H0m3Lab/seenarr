@@ -44,8 +44,12 @@ export function registerRoutes(app: FastifyInstance) {
   const PUBLIC = new Set(['/api/v1/health', '/api/v1/login']);
 
   app.addHook('onRequest', async (req) => {
-    const url = req.url.split('?')[0];
-    if (!url.startsWith('/api/') || PUBLIC.has(url) || url.startsWith(WEBHOOK_PREFIX)) return;
+    // Decide on the route the router matched, never on the raw URL: the router decodes the path, so
+    // "/%61pi/v1/shows" reaches /api/v1/shows while its raw text does not start with "/api/" (login bypass).
+    // Requests that match no route get the 404 / web app fallback and never reach an API handler.
+    const route = req.routeOptions.url;
+    if (route === undefined) return;
+    if (!route.startsWith('/api/') || PUBLIC.has(route) || route.startsWith(WEBHOOK_PREFIX)) return;
     if (!validSession(req)) throw fail(401, 'Not signed in');
     // A custom header can't be sent cross-site without CORS, which we don't enable.
     if (req.method !== 'GET' && req.headers['x-tv-tracker'] !== '1') throw fail(403, 'Missing request header');

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-08
+
+### Security
+- **Login bypass (critical):** the login check compared the raw request path with `/api/`, but the router decodes the
+  path first, so a URL like `/%61pi/v1/shows` reached the API without signing in: anyone who could reach Seenarr could
+  read the whole watch history and use the write routes (delete shows, apply imports). The check now uses the route
+  the router actually matched. New tests send encoded spellings of API paths and require a 401. Found by the weekly
+  AI audit (Codebrief), confirmed against a running instance. **Update now** if Seenarr is reachable by anyone else.
+
 ## [0.2.1] - 2026-12-08
 
 ### Security
@@ -67,7 +76,8 @@ First public release.
 - Docker image, example Compose file, `.env.example`, MIT license.
 - Project docs (CLAUDE.md, this changelog), CI (build, tests, Docker build, secret scan), `npm test`.
 
-[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/H0m3Lab/seenarr/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/H0m3Lab/seenarr/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/H0m3Lab/seenarr/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/H0m3Lab/seenarr/releases/tag/v0.1.1
