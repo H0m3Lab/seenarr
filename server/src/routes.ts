@@ -47,8 +47,19 @@ export function isWebhookUrl(raw: string): boolean {
   return p.toLowerCase().includes('/webhooks/');
 }
 
+// Sign everyone out when the password changed (it lives in the environment, so a change means a restart).
+// Before 0.2.6 a stolen cookie kept working for up to 30 days after a password change (Claude audit 2026-12-09).
+export function endSessionsIfPasswordChanged(passwordHash: string = config.passwordHash) {
+  const mark = sha('seenarr-password:' + passwordHash);
+  if (getSetting('session_password_mark', '') === mark) return false;
+  db.prepare('DELETE FROM sessions').run();
+  setSetting('session_password_mark', mark);
+  return true;
+}
+
 export function registerRoutes(app: FastifyInstance) {
   const PUBLIC = new Set(['/api/v1/health', '/api/v1/login']);
+  endSessionsIfPasswordChanged();
 
   app.addHook('onRequest', async (req) => {
     // Decide on the route the router matched, never on the raw URL: the router decodes the path, so
@@ -80,7 +91,10 @@ export function registerRoutes(app: FastifyInstance) {
         db.prepare(`INSERT INTO sync_runs (source, started_at, finished_at, status, summary) VALUES ('plex-webhook', ?, ?, 'ok', ?)`).run(nowIso(), nowIso(), JSON.stringify({ result }));
       })
       .catch((err: Error) => {
-        db.prepare(`INSERT INTO sync_runs (source, started_at, finished_at, status, error) VALUES ('plex-webhook', ?, ?, 'error', ?)`).run(nowIso(), nowIso(), err.message);
+        // this handler must never throw itself (a busy database here was an unhandled rejection = the process exits)
+        try {
+          db.prepare(`INSERT INTO sync_runs (source, started_at, finished_at, status, error) VALUES ('plex-webhook', ?, ?, 'error', ?)`).run(nowIso(), nowIso(), err.message);
+        } catch (e) { app.log.error({ err: e }, 'could not record a failed Plex webhook'); }
       });
     return reply.code(200).send({ ok: true });
   });

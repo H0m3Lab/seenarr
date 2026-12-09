@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-09
+
+### Security
+- Changing the password did not end existing sessions, so a stolen cookie kept working for up to 30 days. Seenarr
+  now signs everyone out when it starts with a different password.
+- The Plex webhook's error handler could itself throw (e.g. a busy database), which ended the process.
+- IDs from a Trakt import file are URL-encoded before the TVmaze lookup.
+- New test: a signed-in POST without the `x-tv-tracker` header is refused (the CSRF check had no test).
+  (Claude weekly audit 2026-12-09.)
+
 ## [0.2.5] - 2026-12-09
 
 ### Security

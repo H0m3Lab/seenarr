@@ -50,7 +50,8 @@ function readPlays(folder: string): TraktPlay[] {
 const showIdSet = (ids: TraktIds): IdSet => ({ tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb, trakt: ids.trakt });
 
 async function tvmazeIdFor(ids: TraktIds): Promise<number | null> {
-  const tries = [ids.tvdb ? `thetvdb=${ids.tvdb}` : null, ids.imdb ? `imdb=${ids.imdb}` : null].filter(Boolean);
+  // values come from an import file: encoded, like tvmaze.ts (Claude audit 2026-12-09)
+  const tries = [ids.tvdb ? `thetvdb=${encodeURIComponent(String(ids.tvdb))}` : null, ids.imdb ? `imdb=${encodeURIComponent(String(ids.imdb))}` : null].filter(Boolean);
   for (const q of tries) {
     const res = await fetchRetry(`${config.tvmazeUrl}/lookup/shows?${q}`, {}, 30000).catch(() => null);
     if (res?.ok) return ((await res.json()) as { id: number }).id;
