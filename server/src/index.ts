@@ -5,7 +5,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
 import { config } from './config.js';
-import { registerRoutes, WEBHOOK_PREFIX } from './routes.js';
+import { registerRoutes, WEBHOOK_PREFIX, isWebhookUrl } from './routes.js';
 import { registerHostGuard } from './hostguard.js';
 import { startScheduler } from './services/jobs.js';
 
@@ -14,7 +14,8 @@ const app = Fastify({
     level: process.env.LOG_LEVEL ?? 'info',
     // The webhook URL contains its secret, so it must never reach the logs.
     serializers: {
-      req: (r) => ({ method: r.method, url: r.url.startsWith(WEBHOOK_PREFIX) ? `${WEBHOOK_PREFIX}[hidden]` : r.url }),
+      // Match on the decoded, lower-cased path: "/%61pi/v1/webhooks/..." reaches the same route.
+      req: (r) => ({ method: r.method, url: isWebhookUrl(r.url) ? `${WEBHOOK_PREFIX}[hidden]` : r.url }),
     },
   },
   // false or the listed proxy IPs/CIDRs only; config.ts refuses 'true' and hop counts at startup.

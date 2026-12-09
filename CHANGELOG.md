@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-09
+
+### Security
+- The Plex webhook checks the secret in its URL before reading the body (up to 20 MB), so wrong URLs cost nothing.
+- The log redaction of webhook URLs now matches the decoded path in any case (`/%61pi/v1/webhooks/...` was logged
+  in full).
+- Posters are fetched only over https from TVmaze's own hosts, without following redirects, image types only, at
+  most 5 MB (the URL comes from TVmaze's API response).
+
 ## [0.2.4] - 2026-12-09
 
 ### Security

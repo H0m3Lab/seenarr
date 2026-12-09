@@ -79,13 +79,36 @@ const externalIds = (t: TvmShow) => ({
   tvrage: t.externals?.tvrage,
 });
 
+const POSTER_MAX_BYTES = 5 * 1024 * 1024;
+
+/** True only for https URLs on TVmaze's own hosts (the poster URL comes from an outside API response). */
+export function posterUrlOk(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && (u.hostname === 'tvmaze.com' || u.hostname.endsWith('.tvmaze.com')) && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
 async function fetchPoster(showId: number, url: string): Promise<string | null> {
-  const res = await throttled(() => fetchRetry(url));
-  if (!res.ok) return null;
+  if (!posterUrlOk(url)) return null;
+  const res = await throttled(() => fetchRetry(url, { redirect: 'error' }));
+  if (!res.ok || !String(res.headers.get('content-type') ?? '').startsWith('image/') || !res.body) {
+    await res.body?.cancel();
+    return null;
+  }
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.byteLength;
+    if (size > POSTER_MAX_BYTES) return null;   // leaving the loop cancels the download
+    parts.push(Buffer.from(chunk));
+  }
   const dir = path.join(config.dataDir, 'posters');
   mkdirSync(dir, { recursive: true });
   const file = `${showId}.jpg`;
-  writeFileSync(path.join(dir, file), Buffer.from(await res.arrayBuffer()));
+  writeFileSync(path.join(dir, file), Buffer.concat(parts));
   return file;
 }
 

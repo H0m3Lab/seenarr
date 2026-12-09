@@ -40,6 +40,13 @@ const dateInput = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('date'), at: pastDate }),
 ]);
 
+/** True for any URL that reaches a webhook route (decoded, any case): its path holds the secret. */
+export function isWebhookUrl(raw: string): boolean {
+  let p = raw;
+  try { p = decodeURIComponent(raw); } catch { /* malformed escapes: check the raw text */ }
+  return p.toLowerCase().includes('/webhooks/');
+}
+
 export function registerRoutes(app: FastifyInstance) {
   const PUBLIC = new Set(['/api/v1/health', '/api/v1/login']);
 
@@ -56,10 +63,13 @@ export function registerRoutes(app: FastifyInstance) {
   });
 
   // Plex can't sign in, so the unguessable URL is the credential. It is kept out of the logs.
-  app.post('/api/v1/webhooks/plex/:secret', { bodyLimit: 20 * 1024 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
+  // The secret is checked in onRequest, before the (up to 20 MB) body is read: a wrong URL costs nothing.
+  const webhookSecretOk = async (req: FastifyRequest) => {
     const given = Buffer.from((req.params as { secret: string }).secret);
     const expected = Buffer.from(config.plexWebhookSecret);
     if (!expected.length || given.length !== expected.length || !timingSafeEqual(given, expected)) throw fail(404, 'Not found');
+  };
+  app.post('/api/v1/webhooks/plex/:secret', { bodyLimit: 20 * 1024 * 1024, onRequest: webhookSecretOk, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
     const hook = parseWebhook(req.body as Buffer, String(req.headers['content-type'] ?? ''));
     if (!hook) throw fail(400, 'Unreadable payload');
     setSetting('plex_webhook_last_seen', nowIso());
