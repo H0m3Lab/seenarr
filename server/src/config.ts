@@ -1,3 +1,35 @@
+import { isIP } from 'node:net';
+
+// --- TRUST_PROXY: which reverse proxies may tell us the client's real IP ---
+// The login rate limit keys on req.ip. If Fastify believes X-Forwarded-For from anyone, a client that reaches
+// the app directly can send a new fake IP with every guess and never be limited. So only explicit proxy IPs or
+// CIDRs are accepted (comma-separated); '' or 'false' = no proxy (header ignored). 'true', hop counts and named
+// ranges ('loopback', 'uniquelocal', ...) are refused at startup, because each trusts hosts nobody listed.
+// Proven: test/trustproxy.test.ts (direct client vs trusted proxy, refused values).
+export function parseTrustProxy(raw: string): false | string[] {
+  const v = raw.trim();
+  if (v === '' || v.toLowerCase() === 'false') return false;
+  const entries = v.split(',').map((e) => e.trim()).filter(Boolean);
+  const bad = entries.filter((e) => !validIpOrCidr(e));
+  if (!entries.length || bad.length)
+    throw new Error(
+      `TRUST_PROXY=${JSON.stringify(raw)} is not allowed (bad entry: ${bad.join(', ') || raw}). ` +
+        'List the IP address (or CIDR) of your reverse proxy, comma-separated for several, e.g. TRUST_PROXY=192.0.2.10. ' +
+        '"true" and hop counts are refused: they let any client fake its IP and get around the login limit. ' +
+        'Leave TRUST_PROXY empty if there is no reverse proxy.',
+    );
+  return entries;
+}
+
+// An IPv4/IPv6 address, optionally with a /prefix that fits the address family.
+function validIpOrCidr(e: string): boolean {
+  const [ip, prefix, extra] = e.split('/');
+  const family = isIP(ip);
+  if (!family || extra !== undefined) return false;
+  if (prefix === undefined) return true;
+  return /^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128);
+}
+
 const num = (name: string, fallback: number) => {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && process.env[name] !== undefined ? v : fallback;
@@ -7,10 +39,8 @@ export const config = {
   dataDir: process.env.DATA_DIR ?? '/data',
   port: num('PORT', 3000),
   cookieSecure: process.env.COOKIE_SECURE === 'true',
-  // Only trust X-Forwarded-For/-Proto from a reverse proxy you name: otherwise any client could pick its own IP
-  // and get around the login rate limit. '' = no proxy; 'true' = trust every hop; a number = hops; else IPs/CIDRs.
-  trustProxy: ((v: string): boolean | number | string =>
-    v === '' || v === 'false' ? false : v === 'true' ? true : /^\d+$/.test(v) ? Number(v) : v)((process.env.TRUST_PROXY ?? '').trim()),
+  // Reverse proxies allowed to set X-Forwarded-For/-Proto (see parseTrustProxy above); false = none.
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY ?? ''),
   // Host names the page may be opened under besides IP addresses and localhost (DNS-rebinding guard), comma-separated.
   allowedHosts: (process.env.ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
   username: (process.env.LOGIN_USERNAME ?? '').trim() || 'admin',

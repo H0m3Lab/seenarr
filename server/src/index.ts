@@ -1,6 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import Fastify, { type FastifyHttpOptions } from 'fastify';
-import type { Server } from 'node:http';
+import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -18,7 +17,8 @@ const app = Fastify({
       req: (r) => ({ method: r.method, url: r.url.startsWith(WEBHOOK_PREFIX) ? `${WEBHOOK_PREFIX}[hidden]` : r.url }),
     },
   },
-  trustProxy: config.trustProxy as FastifyHttpOptions<Server>['trustProxy'],
+  // false or the listed proxy IPs/CIDRs only; config.ts refuses 'true' and hop counts at startup.
+  trustProxy: config.trustProxy,
   bodyLimit: 1024 * 1024,
 });
 

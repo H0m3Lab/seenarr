@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-09
+
+### Security
+- `TRUST_PROXY` now accepts only explicit reverse-proxy IP addresses or CIDRs (comma-separated). `true`, hop counts
+  and named ranges are refused at startup with a message saying what to set. With `TRUST_PROXY=true` a client that
+  reached Seenarr directly (not through the proxy) could send a new fake `X-Forwarded-For` with every login attempt
+  and never hit the login rate limit. New tests check a direct client and a client behind a trusted proxy
+  separately. **If your `TRUST_PROXY` is `true` or a number, change it to your proxy's IP before updating**, or
+  Seenarr will not start. Found by an outside AI audit (Codex).
+
 ## [0.2.3] - 2026-12-08
 
 ### Security

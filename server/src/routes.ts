@@ -80,7 +80,8 @@ export function registerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // The limit keys on req.ip: correct only because trustProxy is off unless TRUST_PROXY names the proxy.
+  // The limit keys on req.ip: correct only because X-Forwarded-For is believed solely from the proxy IPs/CIDRs
+  // listed in TRUST_PROXY (config.ts refuses 'true' and hop counts). Proven: test/trustproxy.test.ts
   app.post('/api/v1/login', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (req, reply) => {
     const { username, password } = z
       .object({ username: z.string().min(1).max(200), password: z.string().min(1).max(1000) })
