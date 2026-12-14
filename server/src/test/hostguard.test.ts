@@ -6,9 +6,12 @@ import { hostAllowed, registerHostGuard } from '../hostguard.js';
 
 test('host names', () => {
   const allowed = ['seenarr.example.com'];
-  for (const h of ['192.0.2.10:8210', '192.0.2.10', '[::1]:3000', 'localhost:3000', 'SEENARR.example.com', 'seenarr.example.com.'])
+  for (const h of ['192.0.2.10:8210', '192.0.2.10', '[::1]:3000', '[::1]', '::1', 'localhost:3000', 'localhost:', 'SEENARR.example.com', 'seenarr.example.com.'])
     assert.ok(hostAllowed(h, allowed), h);
-  for (const h of ['evil.example.net', 'evil.example.net:8210', 'seenarr.example.com.evil.net', '', undefined, '192.0.2.10.nip.io'])
+  for (const h of ['evil.example.net', 'evil.example.net:8210', 'seenarr.example.com.evil.net', '', undefined, '192.0.2.10.nip.io',
+    // malformed brackets or ports (audit 2026-12-09): '[localhostx' was read as 'localhost'
+    '[localhostx', '[seenarr.example.comx', '[::1', '[::1]evil', '[::1].evil.net', '[::1]:80x', '[]', '[', '[localhost]', '[192.0.2.10]',
+    'localhost:80x', 'localhost:evil.net', ':3000'])
     assert.ok(!hostAllowed(h, allowed), String(h));
 });
 

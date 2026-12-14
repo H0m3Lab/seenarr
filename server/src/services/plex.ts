@@ -61,6 +61,7 @@ const guidOf = (item: { Guid?: PlexGuid[] }, provider: string) =>
 const showIdSet = (s: PlexShow): IdSet => ({ tvdb: guidOf(s, 'tvdb'), imdb: guidOf(s, 'imdb'), tmdb: guidOf(s, 'tmdb'), plex: s.guid });
 
 type ShowLookup = { showId: number | null; reason: string };
+const NOT_TRACKED = 'Show not in the tracker';
 
 const holdReason = (guid?: string) =>
   guid ? (db.prepare('SELECT reason FROM plex_holds WHERE plex_guid = ?').pluck().get(guid) as string | undefined) : undefined;
@@ -80,19 +81,27 @@ function findShow(s: PlexShow): ShowLookup {
     return { showId: matches[0], reason: '' };
   }
   if (isDeletedShow(showIdSet(s))) return { showId: null, reason: DELETED_REASON };
-  return { showId: null, reason: Object.values(external).some(Boolean) ? 'Show not in the tracker' : 'Plex has no external IDs for this show' };
+  return { showId: null, reason: Object.values(external).some(Boolean) ? NOT_TRACKED : 'Plex has no external IDs for this show' };
 }
 
-/** A show gone from Sonarr is still yours: add it by external ID, never by title. */
-async function addMissingShow(s: PlexShow): Promise<number | null> {
-  if (!guidOf(s, 'tvdb') && !guidOf(s, 'imdb')) return null;
-  const id = db.transaction(() => {
+/**
+ * A show gone from Sonarr is still yours: add it by external ID, never by title. Returns whether it was added.
+ * A sync and a webhook can both get here for one show, and you can delete one meanwhile, so whether it is really
+ * missing is looked up again in the same transaction that adds it. Callers look the show up afresh afterwards.
+ */
+async function addMissingShow(s: PlexShow): Promise<boolean> {
+  if (!guidOf(s, 'tvdb') && !guidOf(s, 'imdb')) return false;
+  const { id, added } = db.transaction(() => {
+    const look = findShow(s);
+    if (look.reason !== NOT_TRACKED) return { id: look.showId, added: false };
     const created = createShow(s.title ?? 'Unknown', 'following');
     addShowIds(created, showIdSet(s));
-    return created;
+    return { id: created, added: true };
   })();
-  await refreshShow(id).catch(() => undefined); // stays 'pending'; the next metadata pass retries
-  return id;
+  // Also when the other caller added it but hasn't got its episodes yet: this play needs them too.
+  const pending = id !== null && db.prepare(`SELECT 1 FROM shows WHERE id = ? AND metadata_state = 'pending'`).get(id);
+  if (pending) await refreshShow(id!).catch(() => undefined); // stays 'pending'; the next metadata pass retries
+  return added;
 }
 
 const fileOf = (item: PlexEpisode) => item.Media?.[0]?.Part?.[0]?.file ?? '';
@@ -153,7 +162,7 @@ function matchEpisode(item: PlexEpisode, showId: number | null): { episodeId: nu
       return { episodeId: hit.id, showId: hit.show_id, reason: '' };
     }
   }
-  if (showId === null) return { episodeId: null, showId: null, reason: 'Show not in the tracker' };
+  if (showId === null) return { episodeId: null, showId: null, reason: NOT_TRACKED };
 
   const show = db.prepare('SELECT metadata_state, trust_numbering FROM shows WHERE id = ?').get(showId) as { metadata_state: string; trust_numbering: number };
   if (show.metadata_state !== 'ok' && show.metadata_state !== 'not_found') return { episodeId: null, showId, reason: 'Show needs review or has no episode list yet' };
@@ -294,24 +303,21 @@ export async function syncPlex() {
   const watched = episodes.filter((e) => (e.viewCount ?? 0) > 0 && e.lastViewedAt);
   const showByKey = new Map(shows.map((s) => [s.ratingKey, s]));
   const lookups = new Map<string, ShowLookup>();
-  db.transaction(() => {
+  const lookUpShows = db.transaction(() => {
     for (const s of shows) lookups.set(s.ratingKey, findShow(s));
-  })();
+  });
+  lookUpShows();
 
   let showsAdded = 0;
   for (const key of new Set(watched.map((e) => e.grandparentRatingKey ?? ''))) {
     const s = showByKey.get(key);
-    if (!s || lookups.get(key)?.showId != null) continue;
-    if (lookups.get(key)?.reason !== 'Show not in the tracker') continue;
-    const id = await addMissingShow(s);
-    if (id !== null) {
-      lookups.set(key, { showId: id, reason: '' });
-      showsAdded++;
-    }
+    if (!s || lookups.get(key)?.reason !== NOT_TRACKED) continue;
+    if (await addMissingShow(s)) showsAdded++;
   }
 
   const counts = { sections: sections.length, episodes: episodes.length, watched: watched.length, showsAdded, added: 0, known: 0, unmatched: 0, inPlex: 0, retried: 0 };
   db.transaction(() => {
+    lookUpShows(); // again: shows were added above, and a webhook or you may have changed some during the waiting
     db.prepare('UPDATE episodes SET in_plex = 0 WHERE in_plex = 1').run();
     const setInPlex = db.prepare('UPDATE episodes SET in_plex = 1 WHERE id = ?');
     const assignedEpisode = db.prepare(`SELECT episode_id FROM unmatched_watches WHERE source = 'plex' AND status = 'matched' AND source_key LIKE ? ESCAPE '\\' LIMIT 1`).pluck();
@@ -329,7 +335,7 @@ export async function syncPlex() {
       const look = lookups.get(e.grandparentRatingKey ?? '');
       const times = new Set(plays.get(e.ratingKey) ?? []);
       times.add(e.lastViewedAt!);
-      for (const t of times) counts[recordPlay(e, t, look?.showId ?? null, look?.reason ?? 'Show not in the tracker')]++;
+      for (const t of times) counts[recordPlay(e, t, look?.showId ?? null, look?.reason ?? NOT_TRACKED)]++;
     }
     // Watches kept from earlier runs, including items Plex no longer has.
     const open = db.prepare(`SELECT source_key, occurred_at_utc, payload, show_id FROM unmatched_watches WHERE source = 'plex' AND status = 'open'`).all() as { source_key: string; occurred_at_utc: string; payload: string; show_id: number | null }[];
@@ -377,12 +383,9 @@ export async function handleWebhook(hook: PlexWebhook): Promise<'ignored' | 'add
   if (!item?.viewCount || !item.lastViewedAt) return 'not_watched'; // reconciliation picks it up
   const { MediaContainer: g } = await get<{ MediaContainer: { Metadata?: PlexShow[] } }>(`/library/metadata/${encodeURIComponent(item.grandparentRatingKey ?? '')}?includeGuids=1`);
   const show = g.Metadata?.[0];
-  let look: ShowLookup = show ? db.transaction(() => findShow(show))() : { showId: null, reason: 'Show not in the tracker' };
-  if (show && look.showId === null && look.reason === 'Show not in the tracker') {
-    const id = await addMissingShow(show);
-    if (id !== null) look = { showId: id, reason: '' };
-  }
+  if (show && db.transaction(() => findShow(show))().reason === NOT_TRACKED) await addMissingShow(show);
   return db.transaction(() => {
+    const look: ShowLookup = show ? findShow(show) : { showId: null, reason: NOT_TRACKED };
     const result = recordPlay(item, item.lastViewedAt!, look.showId, look.reason);
     const m2 = matchEpisode(item, look.showId);
     if (m2.episodeId !== null) db.prepare('UPDATE episodes SET in_plex = 1 WHERE id = ?').run(m2.episodeId);

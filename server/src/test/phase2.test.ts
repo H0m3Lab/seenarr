@@ -21,6 +21,7 @@ const fake = {
   tvEpisodes: {} as Record<string, Record<string, unknown>[]>,
   byTvdb: {} as Record<string, string>,
   tokenSeen: '',
+  onLookup: null as null | (() => Promise<void>),
 };
 
 const server = createServer((req, res) => {
@@ -31,6 +32,12 @@ const server = createServer((req, res) => {
   };
   const p = url.pathname;
   if (p === '/lookup/shows') {
+    const hook = fake.onLookup;
+    if (hook) {
+      fake.onLookup = null;
+      void hook().then(() => json(fake.tvShows[fake.byTvdb[url.searchParams.get('thetvdb') ?? '']] ?? {}));
+      return;
+    }
     const id = fake.byTvdb[url.searchParams.get('thetvdb') ?? ''];
     return id ? json(fake.tvShows[id]) : json({}, 404);
   }
@@ -146,6 +153,51 @@ test('an old show missing from the tracker is added by external ID', async () =>
   assert.equal(ep(id, 1).state, 'watched');
   assert.equal(db.prepare('SELECT tracking_state FROM shows WHERE id = ?').pluck().get(id), 'following');
   assert.equal(count('SELECT in_sonarr FROM shows WHERE id = ?', id), 0);
+});
+
+test('a show the webhook adds while a sync is running is not added twice', async () => {
+  // The sync looks up both shows first, then adds them one by one. While it waits for TVmaze about the first,
+  // the webhook adds the second.
+  for (const [tv, tvdb] of [[81, 8081], [82, 8082]] as const) {
+    tvShow(tv, tvdb);
+    tvEps(tv, 1);
+  }
+  fake.shows.push(plexShow('race-a', 8081), plexShow('race-b', 8082));
+  fake.episodes.push(plexEp('race-a-1', 'race-a', 1, 1, nowS - 900), plexEp('race-b-1', 'race-b', 1, 1, nowS - 800));
+  const shows = count('SELECT COUNT(*) FROM shows');
+  let hook: Promise<unknown> | undefined;
+  fake.onLookup = async () => {
+    hook = plex.handleWebhook({ event: 'media.scrobble', Account: { id: 1 }, Metadata: { type: 'episode', ratingKey: 'race-b-1' } });
+    for (let i = 0; i < 400 && !db.prepare(`SELECT 1 FROM show_ids WHERE provider = 'tvdb' AND external_id = '8082'`).get(); i++) await new Promise((r) => setTimeout(r, 5));
+  };
+  const summary = await plex.syncPlex();
+  await hook;
+  assert.equal(count('SELECT COUNT(*) FROM shows'), shows + 2);
+  assert.equal(summary.showsAdded, 1, 'the webhook added the other one');
+  assert.equal(count(`SELECT COUNT(*) FROM shows s WHERE NOT EXISTS (SELECT 1 FROM show_ids i WHERE i.show_id = s.id AND i.provider <> 'plex')`), 0, 'no empty double');
+  for (const tv of [81, 82]) {
+    assert.equal(ep(showOf(tv), 1).state, 'watched');
+    assert.equal(progress.episodesForShow(showOf(tv)).length, 1, 'both refreshing it makes no double episodes');
+  }
+});
+
+test('a show deleted while a sync is running is not brought back', async () => {
+  for (const [tv, tvdb] of [[83, 8083], [84, 8084]] as const) {
+    tvShow(tv, tvdb);
+    tvEps(tv, 1);
+  }
+  fake.shows.push(plexShow('gone-a', 8083), plexShow('gone-b', 8084));
+  fake.episodes.push(plexEp('gone-a-1', 'gone-a', 1, 1, nowS - 700), plexEp('gone-b-1', 'gone-b', 1, 1, nowS - 600));
+  const { deleteShow } = await import('../services/delete.js');
+  const { createShow, addShowIds } = await import('../services/identity.js');
+  fake.onLookup = async () => {
+    const id = createShow('ZZTEST gone', 'following');
+    addShowIds(id, { tvdb: 8084 });
+    deleteShow(id);
+  };
+  await plex.syncPlex();
+  assert.equal(count(`SELECT COUNT(*) FROM show_ids WHERE provider = 'tvdb' AND external_id = '8084'`), 0);
+  assert.equal(count(`SELECT COUNT(*) FROM unmatched_watches WHERE source_key LIKE 'plex://episode/gone-b%'`), 0);
 });
 
 test('a show Plex has without any external IDs is never matched by title', async () => {

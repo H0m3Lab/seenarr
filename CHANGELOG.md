@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-14
+
+### Security
+- The host name check read a malformed `Host` header such as `[localhostx` or `[::1]evil` as a name it trusts. Only a
+  well-formed `[IPv6]` address, with or without a port, is accepted now.
+
+### Fixed
+- An empty episode list from TVmaze withdrew every known episode of the show, so new plays went to the review queue.
+  It is now treated as a failed refresh: nothing changes and the next pass tries again. A show without any episodes
+  yet still refreshes normally, and a show whose episodes come from Sonarr keeps them.
+- A show that the Plex webhook added while a Plex sync was running could be added a second time by the sync, as an
+  empty double. A show deleted during a sync could come back the same way. Both are looked up again before adding.
+- A show that is not on TVmaze keeps using Sonarr's episode list when a TVmaze lookup fails, so plays can still be
+  placed on it.
+
 ## [0.2.6] - 2026-12-09
 
 ### Security
@@ -112,7 +127,11 @@ First public release.
 - Docker image, example Compose file, `.env.example`, MIT license.
 - Project docs (CLAUDE.md, this changelog), CI (build, tests, Docker build, secret scan), `npm test`.
 
-[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/H0m3Lab/seenarr/compare/v0.2.6...v0.2.7
+[0.2.6]: https://github.com/H0m3Lab/seenarr/compare/v0.2.5...v0.2.6
+[0.2.5]: https://github.com/H0m3Lab/seenarr/compare/v0.2.4...v0.2.5
+[0.2.4]: https://github.com/H0m3Lab/seenarr/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/H0m3Lab/seenarr/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/H0m3Lab/seenarr/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/H0m3Lab/seenarr/compare/v0.2.0...v0.2.1

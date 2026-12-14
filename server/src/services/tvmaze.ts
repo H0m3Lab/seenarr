@@ -196,7 +196,7 @@ export async function refreshShow(showId: number): Promise<'ok' | 'not_found' | 
   }
 
   const episodes = await getJson<TvmEpisode[]>(`/shows/${tv.id}/episodes?specials=1`);
-  if (!episodes) throw new Error(`TVmaze has no episode list for show ${tv.id}`);
+  if (!Array.isArray(episodes)) throw new Error(`TVmaze has no episode list for show ${tv.id}`);
 
   const posterUrl = tv.image?.medium ?? tv.image?.original ?? null;
   const known = db.prepare('SELECT poster_url, poster_file FROM shows WHERE id = ?').get(showId) as { poster_url: string | null; poster_file: string | null };
@@ -204,6 +204,19 @@ export async function refreshShow(showId: number): Promise<'ok' | 'not_found' | 
 
   const show = tv;
   const result = db.transaction(() => {
+    // An empty list is normal for a show nothing is listed for yet. Merging it into a show that has episodes would
+    // withdraw every one of them, and new plays would have nowhere to go. Checked inside the transaction: another
+    // refresh may have stored the episodes while this one waited for the poster.
+    if (episodes.length === 0) {
+      const known = db.prepare(`SELECT e.kind, EXISTS (SELECT 1 FROM episode_ids i WHERE i.episode_id = e.id AND i.provider = 'tvmaze') AS listed
+        FROM episodes e WHERE e.show_id = ? AND e.orphaned = 0`).all(showId) as { kind: string; listed: number }[];
+      if (known.some((e) => e.listed)) throw new Error(`TVmaze sent an empty episode list for show ${show.id}, which has episodes; changing nothing`);
+      if (known.some((e) => e.kind === 'regular')) {
+        // The episodes come from Sonarr: go on as for a show TVmaze doesn't have, and ask again in a week.
+        setState.run('not_found', nowIso(), nowIso(), showId);
+        return 'not_found' as const;
+      }
+    }
     const problems = addShowIds(showId, externalIds(show), policy !== 'auto');
     if (problems.length) {
       setState.run('needs_review', nowIso(), nowIso(), showId);
@@ -255,8 +268,9 @@ export async function syncMetadata() {
     } catch (err) {
       counts.failed++;
       if (errors.length < 5) errors.push(`show ${s.id}: ${(err as Error).message}`);
-      // A show with good data stays 'ok' and retries when its version next changes.
-      if (s.metadata_state !== 'ok') db.prepare(`UPDATE shows SET metadata_state = 'error', updated_at = ? WHERE id = ?`).run(nowIso(), s.id);
+      // A show with good data stays 'ok' and retries when its version next changes. 'not_found' stays too: it runs on
+      // Sonarr's episode list, and plays could not be placed on it while in 'error'.
+      if (s.metadata_state !== 'ok' && s.metadata_state !== 'not_found') db.prepare(`UPDATE shows SET metadata_state = 'error', updated_at = ? WHERE id = ?`).run(nowIso(), s.id);
     }
   }
   return errors.length ? { ...counts, errors } : counts;

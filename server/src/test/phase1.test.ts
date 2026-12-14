@@ -281,6 +281,51 @@ test('metadata dropping or renumbering an episode keeps its history attached', a
   assert.equal(svc.episodesForShow(showId).filter((e) => e.orphaned).length, 0);
 });
 
+test('an empty TVmaze list never withdraws episodes that were known', async () => {
+  makeShow(410, 9410);
+  fake.episodes[410] = [tvEp(4101, 1, 1, -30), tvEp(4102, 1, 2, -20)];
+  const { showId } = await svc.addShow(410);
+  svc.setWatched([epOf(showId, 1, 1).id], true);
+
+  const good = fake.episodes[410];
+  fake.episodes[410] = [];
+  await assert.rejects(svc.refreshShow(showId), /empty/);
+  const rows = svc.episodesForShow(showId);
+  assert.equal(rows.length, 2);
+  assert.equal(rows.filter((e) => e.orphaned).length, 0);
+  assert.equal(epOf(showId, 1, 1).state, 'watched');
+  assert.equal(db.prepare('SELECT metadata_state FROM shows WHERE id = ?').pluck().get(showId), 'ok');
+
+  // The next good answer is applied as usual.
+  fake.episodes[410] = [...good, tvEp(4103, 1, 3, -10)];
+  assert.equal(await svc.refreshShow(showId), 'ok');
+  assert.equal(svc.episodesForShow(showId).length, 3);
+});
+
+test('a show TVmaze has no episodes for yet is fine, and one Sonarr already fills keeps its episodes', async () => {
+  makeShow(411, 9411, 'In Development');
+  fake.episodes[411] = [];
+  const { showId } = await svc.addShow(411);
+  assert.equal(db.prepare('SELECT metadata_state FROM shows WHERE id = ?').pluck().get(showId), 'ok');
+
+  // Not on TVmaze at first, so Sonarr's list is used; then TVmaze lists the show with no episodes. 'error': a lookup
+  // failed in between (before 0.2.7 that also hit these shows).
+  for (const [i, state] of ['not_found', 'error'].entries()) {
+    const tvdb = 9412 + i;
+    const id = Number(db.prepare(`INSERT INTO shows (title, sort_title, tracking_state, metadata_state, created_at, updated_at)
+      VALUES ('ZZTEST s', 'zztest s', 'following', ?, '2026-01-01', '2026-01-01')`).run(state).lastInsertRowid);
+    db.prepare(`INSERT INTO show_ids (show_id, provider, external_id) VALUES (?, 'tvdb', ?)`).run(id, String(tvdb));
+    db.prepare(`INSERT INTO episodes (show_id, season, number, kind, created_at, updated_at) VALUES (?, 1, 1, 'regular', '2026-01-01', '2026-01-01')`).run(id);
+    makeShow(412 + i, tvdb);
+    fake.episodes[412 + i] = [];
+    await svc.syncMetadata();
+    const show = db.prepare('SELECT metadata_state, metadata_refreshed_at FROM shows WHERE id = ?').get(id) as { metadata_state: string; metadata_refreshed_at: string | null };
+    assert.equal(svc.episodesForShow(id).filter((e) => e.orphaned).length, 0);
+    assert.equal(show.metadata_state, 'not_found', 'plays can still be placed');
+    assert.ok(show.metadata_refreshed_at, 'asked again in a week, not on every pass');
+  }
+});
+
 test('unclear matches go to review rather than being assigned', async () => {
   // Same slot, aired a year apart: a numbering disagreement.
   makeShow(500, 9500);

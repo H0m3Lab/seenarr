@@ -7,8 +7,9 @@ import type { FastifyInstance } from 'fastify';
 export function hostAllowed(hostHeader: string | undefined, allowed: readonly string[]): boolean {
   if (!hostHeader) return false;
   let host = hostHeader.trim().toLowerCase();
-  if (host.startsWith('[')) host = host.slice(1, host.indexOf(']'));          // [::1]:3000 -> ::1
-  else if (host.split(':').length === 2) host = host.split(':')[0];          // name:port -> name
+  // [::1]:3000 -> ::1. Only a whole, well-formed bracket counts: '[localhostx' must not be read as 'localhost'.
+  if (host.startsWith('[')) return isIP(/^\[([^\]]+)\](?::\d*)?$/.exec(host)?.[1] ?? '') === 6;
+  host = host.replace(/^([^:]+):\d*$/, '$1');                                 // name:port -> name
   host = host.replace(/\.$/, '');                                            // "name." is the same name
   return isIP(host) !== 0 || host === 'localhost' || allowed.includes(host);
 }
