@@ -1,3 +1,5 @@
+<p align="center"><img src="web/public/logo.svg" alt="Seenarr logo" width="120"></p>
+
 # Seenarr
 
 **A self-hosted, permanent TV watch history. A Trakt replacement that you own.** By H0m3Lab.

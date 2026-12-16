@@ -33,7 +33,7 @@ function App() {
   return (
     <BrowserRouter>
       <header className="topbar">
-        <NavLink to="/" className="brand">Seenarr</NavLink>
+        <NavLink to="/" className="brand"><img src="/logo.svg" alt="" width="28" height="28" className="brand-logo" />Seenarr</NavLink>
         <nav>
           <NavLink to="/" end>Dashboard</NavLink>
           <NavLink to="/recent">Recently Watched</NavLink>

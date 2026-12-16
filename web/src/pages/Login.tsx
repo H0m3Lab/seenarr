@@ -24,6 +24,7 @@ export function Login() {
 
   return (
     <form className="login" onSubmit={submit}>
+      <img src="/logo.svg" alt="" width="64" height="64" className="login-logo" />
       <h1>Seenarr</h1>
       <label>
         Username

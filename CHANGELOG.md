@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-16
+
+### Added
+- App logo: browser tab icon, iPhone home-screen icon, and the logo beside the name in the header and on the sign-in page.
+
 ## [0.2.7] - 2026-12-14
 
 ### Security
