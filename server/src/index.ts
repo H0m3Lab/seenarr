@@ -10,6 +10,7 @@ import { ZodError } from 'zod';
 import { config } from './config.js';
 import { registerRoutes, WEBHOOK_PREFIX, isWebhookUrl } from './routes.js';
 import { registerHostGuard } from './hostguard.js';
+import { db } from './db.js';
 import { startScheduler } from './services/jobs.js';
 
 // --- App and logging ---
@@ -26,6 +27,8 @@ const app = Fastify({
   trustProxy: config.trustProxy,
   // 1 MB per request. Only the Plex webhook route allows more, because Plex attaches a thumbnail.
   bodyLimit: 1024 * 1024,
+  // A request that takes longer than this to arrive is dropped, so slow senders can't hold connections open.
+  requestTimeout: 60_000,
 });
 
 registerHostGuard(app, config.allowedHosts);   // first hook: before login checks and every route
@@ -39,7 +42,9 @@ app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, (_req, bo
 // --- Security headers on every answer ---
 // The browser may only run scripts from this app, load pictures from here and TVmaze, and never show it in a frame.
 // This limits what injected text could do and stops click tricks from other sites. (untested)
-app.addHook('onSend', async (_req, reply, payload) => {
+app.addHook('onSend', async (req, reply, payload) => {
+  // Answers with your data are never kept by the browser or a proxy. Pictures set their own rule.
+  if (req.routeOptions.url?.startsWith('/api/') && !reply.hasHeader('Cache-Control')) reply.header('Cache-Control', 'no-store');
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Referrer-Policy', 'same-origin');
@@ -77,3 +82,12 @@ app.setNotFoundHandler((req, reply) => {
 // All interfaces, because Docker publishes the port. The scheduler starts only once the server is up.
 await app.listen({ host: '0.0.0.0', port: config.port });
 startScheduler(app.log);
+
+// `docker stop`: finish running requests, close the database cleanly, then leave. Without this Docker waits 10 seconds
+// and kills the process.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.once(signal, () => {
+    setTimeout(() => process.exit(0), 5000).unref();   // a hanging connection must not hold up the stop
+    void app.close().then(() => { db.close(); process.exit(0); });
+  });
+}

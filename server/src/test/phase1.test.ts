@@ -411,3 +411,18 @@ test('deleting a show by hand keeps a snapshot, and Sonarr cannot bring it back;
 test('history tables cannot be emptied through a show delete', () => {
   assert.throws(() => db.prepare('DELETE FROM shows').run(), /FOREIGN KEY/);
 });
+
+test('a series that matches two shows does not look removed from Sonarr', async () => {
+  const { createShow, addShowIds } = await import('../services/identity.js');
+  const a = createShow('ZZTEST Twin A', 'discovered');
+  addShowIds(a, { tvdb: 555001 });
+  const b = createShow('ZZTEST Twin B', 'discovered');
+  addShowIds(b, { imdb: 'tt555002' });
+  db.prepare('UPDATE shows SET in_sonarr = 1 WHERE id IN (?, ?)').run(a, b);
+  fake.series = [{ id: 77, title: 'ZZTEST Twin', tvdbId: 555001, imdbId: 'tt555002', monitored: true }];
+  await svc.syncSonarr();
+  for (const id of [a, b]) {
+    assert.deepEqual(db.prepare('SELECT in_sonarr, sonarr_removed_at FROM shows WHERE id = ?').get(id), { in_sonarr: 1, sonarr_removed_at: null });
+  }
+  assert.equal(count("SELECT COUNT(*) FROM review_queue WHERE dedupe_key = 'sonarr_conflict:77' AND status = 'open'"), 1);
+});

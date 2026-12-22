@@ -2,17 +2,19 @@
 // It checks who is asking and that the input is valid, then hands over to services/. All request data is untrusted.
 //
 // Who may call what (decided in one hook; the webhook checks its own secret):
-//   /health, /login          anyone; login is rate limited
+//   /health, /api/v1/health  anyone
+//   /login, /setup           anyone; rate limited; set-up works only while there is no login
 //   /webhooks/plex/:secret   anyone who knows the secret in the URL
 //   everything else          a signed-in session, plus the X-TV-Tracker header for anything but GET
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import { verify } from '@node-rs/argon2';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from './config.js';
 import { db, getSetting, nowIso, setSetting } from './db.js';
+import { createLogin, currentLogin, MIN_PASSWORD } from './login.js';
 import { deleteShow } from './services/delete.js';
 import { applyPrime, linkPrimeShow, listImportFiles, previewPrime } from './services/prime.js';
 import { applyTrakt, listTraktExports, previewTrakt } from './services/trakt.js';
@@ -64,9 +66,10 @@ export function isWebhookUrl(raw: string): boolean {
 
 // Compares a fingerprint of the current password hash with the stored one. Returns true when it cleared the sessions.
 // Proven: test/audit-claude.test.ts "a password change signs everyone out".
-// Sign everyone out when the password changed (it lives in the environment, so a change means a restart).
+// Sign everyone out when the password changed. Runs at start (a password in the environment changes with a restart) and
+// after set-up.
 // Before 0.2.6 a stolen cookie kept working for up to 30 days after a password change (Claude audit 2026-12-09).
-export function endSessionsIfPasswordChanged(passwordHash: string = config.passwordHash) {
+export function endSessionsIfPasswordChanged(passwordHash: string = currentLogin()?.passwordHash ?? '') {
   const mark = sha('seenarr-password:' + passwordHash);
   if (getSetting('session_password_mark', '') === mark) return false;
   db.prepare('DELETE FROM sessions').run();
@@ -76,7 +79,7 @@ export function endSessionsIfPasswordChanged(passwordHash: string = config.passw
 
 // --- All routes ---
 export function registerRoutes(app: FastifyInstance) {
-  const PUBLIC = new Set(['/api/v1/health', '/api/v1/login']);
+  const PUBLIC = new Set(['/api/v1/health', '/api/v1/login', '/api/v1/setup']);
   endSessionsIfPasswordChanged();
 
   // --- Login and cross-site check, before every handler ---
@@ -124,30 +127,56 @@ export function registerRoutes(app: FastifyInstance) {
 
   // --- Health and login ---
   // Health is used by the Docker health check. It reads the database, so it fails when the database can't be read.
-  app.get('/api/v1/health', async () => {
+  const health = async () => {
     db.prepare('SELECT 1').get();
     return { ok: true };
-  });
+  };
+  app.get('/health', health);          // the address all our apps share
+  app.get('/api/v1/health', health);   // the older one, kept for monitors that use it
 
-  // The limit keys on req.ip: correct only because X-Forwarded-For is believed solely from the proxy IPs/CIDRs
-  // listed in TRUST_PROXY (config.ts refuses 'true' and hop counts). Proven: test/trustproxy.test.ts
-  app.post('/api/v1/login', { config: { rateLimit: { max: 10, timeWindow: '5 minutes' } } }, async (req, reply) => {
-    // The length caps keep someone from making the slow hash work on huge input.
-    const { username, password } = z
-      .object({ username: z.string().min(1).max(200), password: z.string().min(1).max(1000) })
-      .parse(req.body);
-    if (!config.passwordHash) throw fail(503, 'No password has been set');
-    // Always run the hash check so a wrong username takes as long as a wrong password.
-    const given = sha(username.trim().toLowerCase());
-    const userOk = timingSafeEqual(Buffer.from(given), Buffer.from(sha(config.username.toLowerCase())));
-    const passOk = await verify(config.passwordHash, password);
-    if (!userOk || !passOk) throw fail(401, 'Wrong username or password');
-    // Signed in: clear out old sessions, store the new one, and hand the token over in a cookie page scripts can't read.
+  // Signed in: store a new session (clearing out old ones) and hand the token over in a cookie page scripts can't read.
+  const startSession = (req: FastifyRequest, reply: FastifyReply) => {
     const token = randomBytes(32).toString('base64url');
     const expires = new Date(Date.now() + SESSION_DAYS * 86400000);
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(nowIso());
     db.prepare('INSERT INTO sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)').run(sha(token), nowIso(), expires.toISOString());
     reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.cookieSecure || req.protocol === 'https', expires });
+  };
+  const attempts = { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } };
+
+  // --- First set-up: the first visitor creates the login ---
+  // Only an IP, localhost or a name in ALLOWED_HOSTS gets this far (hostguard.ts), so a foreign page can't claim it.
+  // Proven: test/setup.test.ts.
+  app.get('/api/v1/setup', async () => ({ needed: currentLogin() === null, minLength: MIN_PASSWORD }));
+  app.post('/api/v1/setup', attempts, async (req, reply) => {
+    if (req.headers['x-tv-tracker'] !== '1') throw fail(403, 'Missing request header');
+    if (currentLogin()) throw fail(409, 'A login already exists. Sign in instead.');
+    const b = z.object({ username: z.string().max(200), password: z.string().max(1000), password2: z.string().max(1000) }).parse(req.body);
+    const username = b.username.trim();
+    if (!/^[\w.@-]{1,64}$/.test(username)) throw fail(400, 'Username: 1 to 64 letters, digits, dot, dash, underscore or @');
+    if (b.password.length < MIN_PASSWORD) throw fail(400, `The password needs at least ${MIN_PASSWORD} characters`);
+    if (b.password !== b.password2) throw fail(400, 'The two passwords are different');
+    if (!(await createLogin(username, b.password))) throw fail(409, 'A login already exists. Sign in instead.');
+    endSessionsIfPasswordChanged();
+    startSession(req, reply);
+    return { ok: true };
+  });
+
+  // The limit keys on req.ip: correct only because X-Forwarded-For is believed solely from the proxy IPs/CIDRs
+  // listed in TRUST_PROXY (config.ts refuses 'true' and hop counts). Proven: test/trustproxy.test.ts
+  app.post('/api/v1/login', attempts, async (req, reply) => {
+    // The length caps keep someone from making the slow hash work on huge input.
+    const { username, password } = z
+      .object({ username: z.string().min(1).max(200), password: z.string().min(1).max(1000) })
+      .parse(req.body);
+    const login = currentLogin();
+    if (!login) throw fail(409, 'There is no login yet. Reload the page to create it.');
+    // Always run the hash check so a wrong username takes as long as a wrong password.
+    const given = sha(username.trim().toLowerCase());
+    const userOk = timingSafeEqual(Buffer.from(given), Buffer.from(sha(login.username.toLowerCase())));
+    const passOk = await verify(login.passwordHash, password);
+    if (!userOk || !passOk) throw fail(401, 'Wrong username or password');
+    startSession(req, reply);
     return { ok: true };
   });
 
@@ -422,9 +451,12 @@ export function registerRoutes(app: FastifyInstance) {
     if (b.action === 'not_this_show' || b.action === 'keep_sonarr') setPolicy('sonarr_only');
     if (b.action === 'link_tvmaze') {
       if (!b.tvmazeId) throw fail(400, 'Choose a TVmaze show');
-      setPolicy('ignore_id_conflicts');
-      const problems = addShowIds(showId, { tvmaze: b.tvmazeId }, true);
-      if (problems.length) throw fail(409, problems[0]);
+      // Together or not at all: a refused link must not leave the show with a changed rule and no message about it.
+      db.transaction(() => {
+        setPolicy('ignore_id_conflicts');
+        const problems = addShowIds(showId, { tvmaze: b.tvmazeId! }, true);
+        if (problems.length) throw fail(409, problems[0]);
+      })();
     }
     markResolved();
     closeReview(item.dedupe_key);

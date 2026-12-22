@@ -32,11 +32,12 @@ interface TraktPreview {
 interface TraktApplied extends TraktPreview { added: number; showsAdded: string[]; showsNotFound: string[]; backup: string }
 
 // --- Trakt ---
-// Uses the first export folder the server lists. Hidden when there is none.
+// Several export folders: you choose which one, the first is preselected. Hidden when there is none.
 function TraktImport() {
   const qc = useQueryClient();
   const exports = useQuery({ queryKey: ['imports', 'trakt'], queryFn: () => api<{ folder: string; files: number }[]>('/imports/trakt') });
-  const folder = exports.data?.[0]?.folder ?? '';
+  const [chosen, setChosen] = useState('');
+  const folder = chosen || (exports.data?.[0]?.folder ?? '');
   const [preview, setPreview] = useState<TraktPreview | null>(null);
   const [applied, setApplied] = useState<TraktApplied | null>(null);
   const [error, setError] = useState('');
@@ -57,6 +58,14 @@ function TraktImport() {
   return (
     <section>
       <h2>Trakt export</h2>
+      {exports.data.length > 1 && (
+        <label>
+          Export folder{' '}
+          <select value={folder} disabled={busy} onChange={(e) => { setChosen(e.target.value); setPreview(null); setApplied(null); setError(''); }}>
+            {exports.data.map((x) => <option key={x.folder} value={x.folder}>{x.folder}</option>)}
+          </select>
+        </label>
+      )}
       <p className="muted">Folder <code>{folder}</code>. Matched by TVDB/IMDb IDs. Shows Trakt has that aren't here are added from TVmaze when you import.</p>
       <div className="toolbar">
         <button className="primary" disabled={busy} onClick={() => run.mutate()}>{run.isPending ? 'Checking…' : 'Preview'}</button>

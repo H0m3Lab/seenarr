@@ -82,17 +82,18 @@ function buildPlan(folder: string) {
   const stateOf = db.prepare('SELECT state FROM episode_state WHERE episode_id = ?').pluck();
   const titleOf = db.prepare('SELECT title FROM shows WHERE id = ?').pluck();
 
-  const showFor = new Map<number, number | null>(); // trakt show id -> our show (null = not here)
+  // trakt show id -> our show (null = not here). A show without an ID is kept apart by its name and year.
+  const showFor = new Map<number | string, number | null>();
   const planned: { key: string; episodeId: number; showId: number; occurredAt: string | null; bulk: boolean; known: boolean; newlyWatched: boolean; play: TraktPlay }[] = [];
   const unplaced: { show: string; episode: string; watchedAt: string; reason: string }[] = [];
-  const missing = new Map<number, { title: string; year: number | null; ids: TraktIds; plays: number }>();
+  const missing = new Map<number | string, { title: string; year: number | null; ids: TraktIds; plays: number }>();
   const deleted = new Map<string, number>();
   const wouldWatch = new Set<number>();
 
   for (const p of episodes) {
     const s = p.show!;
     const e = p.episode!;
-    const tId = s.ids.trakt ?? -1;
+    const tId = s.ids.trakt ?? `${s.title} (${s.year ?? '?'})`;
     if (!showFor.has(tId)) {
       const matches = findShowsByIds(showIdSet(s.ids));
       // -1 marks a show whose IDs point at several of ours: its plays are reported, not guessed.

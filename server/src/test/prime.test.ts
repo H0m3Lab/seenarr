@@ -118,3 +118,11 @@ test('a later manual unwatch beats an older Prime record, and linking a show nam
   assert.equal(pv.missing.length, 0);
   assert.equal(pv.toAdd, 2, 'no season given, but both titles are unique in the linked show');
 });
+
+test('a link to a deleted show counts as no link, instead of placing watches on a show that is gone', async () => {
+  const { deleteShow } = await import('../services/delete.js');
+  const ridgeId = db.prepare(`SELECT id FROM shows WHERE title = 'ZZTEST Blue Ridge'`).pluck().get() as number;
+  deleteShow(ridgeId);
+  const pv = await prime.previewPrime('zztest.json');
+  assert.equal(pv.missing.length, 1, 'offered as missing again');
+});

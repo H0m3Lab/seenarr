@@ -103,3 +103,15 @@ test('Trakt plays match by ID, bulk clicks get no date, deleted shows stay out, 
 
   assert.equal((await trakt.applyTrakt('trakt-zztest')).added, 0, 'second run adds nothing');
 });
+
+test('shows without a Trakt ID are kept apart', () => {
+  mkdirSync(path.join(dataDir, 'imports', 'trakt-noid'), { recursive: true });
+  const noId = (id: number, title: string, tvdb: number) => {
+    const p = play(id, '2024-01-01T20:00:00.000Z', { title, tvdb, trakt: 0 }, 1, 1);
+    delete (p.show.ids as { trakt?: number }).trakt;
+    return p;
+  };
+  writeFileSync(path.join(dataDir, 'imports', 'trakt-noid', 'watched-history-1.json'),
+    JSON.stringify([noId(901, 'ZZTEST No ID one', 99101), noId(902, 'ZZTEST No ID two', 99102)]));
+  assert.deepEqual(trakt.previewTrakt('trakt-noid').missing.map((m) => m.title).sort(), ['ZZTEST No ID one', 'ZZTEST No ID two']);
+});

@@ -158,6 +158,8 @@ function buildPlan(file: string) {
   let trailers = 0;
   let repeats = 0;
   const seen = new Set<string>();
+  // A link you made to a show that was deleted since counts as no link. Proven: test/prime.test.ts "a link to a deleted show".
+  const exists = db.prepare('SELECT 1 FROM shows WHERE id = ?').pluck();
 
   for (const entry of data.entries) {
     if (entry.kind === 'movie') {
@@ -167,7 +169,7 @@ function buildPlan(file: string) {
     }
     const { show, season } = parseSeriesTitle(entry.title);
     const k = showKey(show);
-    const candidates = links[k] !== undefined ? [links[k]] : (byKey.get(k) ?? []);
+    const candidates = links[k] !== undefined && exists.get(links[k]) ? [links[k]] : (byKey.get(k) ?? []);
     for (const rawEp of entry.episodes) {
       const ep = parseEpisode(rawEp);
       if (!ep || ep.number === 0) {

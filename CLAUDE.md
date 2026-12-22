@@ -31,7 +31,8 @@ server/src/index.ts       Fastify app, static files, scheduler start
 server/src/routes.ts      HTTP API (/api/v1/...)
 server/src/config.ts      every environment variable and its default
 server/src/db.ts          SQLite open + migration runner (schema_migrations table)
-server/src/cli.ts         CLI (e.g. hash-password)
+server/src/cli.ts         CLI (hash-password, reset-login)
+server/src/login.ts       the one admin login (set-up page or environment)
 server/src/services/      integrations and domain logic
 server/src/test/          node:test suites (run against throwaway data dirs and fake HTTP servers)
 server/migrations/        numbered SQL migrations, applied in order
@@ -78,7 +79,7 @@ Use `DISABLE_SCHEDULER=true` and a separate `DATA_DIR` for test copies.
 ## Security
 
 - Single-user app for a LAN or behind a reverse proxy. Login is argon2 + cookie (`COOKIE_SECURE=true`
-  behind HTTPS); login is rate limited
+  behind HTTPS), made by the first visitor (`login.ts`) or set in the environment; login and set-up are rate limited
   by `req.ip`, so `trustProxy` stays off unless `TRUST_PROXY` names the proxy.
 - The Plex webhook is protected by `PLEX_WEBHOOK_SECRET`.
 - No real IPs, host names, tokens, or personal viewing data in code, tests, or docs.

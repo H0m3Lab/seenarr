@@ -1,7 +1,7 @@
 // TVmaze: show details, episode lists, posters, search and Add Show. Called by jobs.ts, routes.ts, plex.ts and trakt.ts.
 // Writes shows, episodes and DATA_DIR/posters. Everything TVmaze sends is untrusted, picture addresses included.
 // A bad or missing answer must never cost you episodes or history.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
 import { db, nowIso, toUtc } from '../db.js';
@@ -121,7 +121,10 @@ async function fetchPoster(showId: number, url: string): Promise<string | null> 
   const dir = path.join(config.dataDir, 'posters');
   mkdirSync(dir, { recursive: true });
   const file = `${showId}.jpg`;
-  writeFileSync(path.join(dir, file), Buffer.concat(parts));
+  // Under a temporary name first: a crash halfway never leaves a broken picture that looks finished.
+  const tmp = path.join(dir, `.${file}.tmp`);
+  writeFileSync(tmp, Buffer.concat(parts));
+  renameSync(tmp, path.join(dir, file));
   return file;
 }
 

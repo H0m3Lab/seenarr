@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+### Added
+- **First visitor creates the login.** A new install opens on a set-up page (user name, password of at least 12
+  characters, typed twice). `PASSWORD_HASH_B64` in the environment is optional now; where it is set nothing changes.
+  `docker exec seenarr node server/dist/cli.js reset-login` removes a login made on the page and signs everyone out.
+- `/health`, the health address all H0m3Lab apps share. `/api/v1/health` stays.
+- Trakt import: with several export folders you choose which one; only the first could be imported.
+
+### Security
+- 10 sign-in attempts per 15 minutes (was per 5).
+- Answers with your data carry `Cache-Control: no-store`; a request that takes over a minute to arrive is dropped.
+- A Plex webhook secret under 16 characters is not used: the webhook stays off and the log says so.
+- The base image is fixed by digest.
+
+### Fixed
+- A Sonarr series that matches two shows here marked both as "removed from Sonarr".
+- A Prime Video name linked to a show you deleted since broke the import of that name.
+- Trakt shows without a Trakt ID were all treated as one show.
+- "Link to TVmaze" that was refused still changed the show's conflict rule.
+- An empty number setting such as `PORT=` counted as 0; it means the default now.
+- A crash while saving a poster could leave half a picture. `docker stop` closes the database cleanly at once.
+
+### Changed
+- Compose example: container logs capped at 30 MB.
+
 ### Docs
 - Plain-English code comments, section by section (no code changes).
 

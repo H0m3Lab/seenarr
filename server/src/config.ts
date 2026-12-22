@@ -32,11 +32,24 @@ function validIpOrCidr(e: string): boolean {
   return /^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128);
 }
 
-// Reads a number setting. Not set, or not a number, gives the fallback. Set but empty (`PORT=`) counts as 0.
-const num = (name: string, fallback: number) => {
-  const v = Number(process.env[name]);
-  return Number.isFinite(v) && process.env[name] !== undefined ? v : fallback;
+// Reads a number setting. Not set, empty (`PORT=`) or not a number gives the fallback.
+// Proven: test/setup.test.ts "an empty number setting means the default".
+export const num = (name: string, fallback: number) => {
+  const raw = (process.env[name] ?? '').trim();
+  const v = Number(raw);
+  return raw !== '' && Number.isFinite(v) ? v : fallback;
 };
+
+// The webhook secret is the only lock on that URL, so a short one switches the webhook off instead of being used.
+// Proven: test/setup.test.ts "a short webhook secret is not used".
+export function webhookSecret(raw: string | undefined): string {
+  const v = (raw ?? '').trim();
+  if (v && v.length < 16) {
+    console.warn('PLEX_WEBHOOK_SECRET is shorter than 16 characters, so the Plex webhook is OFF. Make one with: openssl rand -hex 24');
+    return '';
+  }
+  return v;
+}
 
 // --- The settings ---
 // Secrets (password hash, Sonarr key, Plex token, webhook secret) come only from the environment. Never log this object.
@@ -49,7 +62,7 @@ export const config = {
   // Host names the page may be opened under besides IP addresses and localhost (DNS-rebinding guard), comma-separated.
   allowedHosts: (process.env.ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
   username: (process.env.LOGIN_USERNAME ?? '').trim() || 'admin',
-  // An argon2 hash, base64-encoded so Compose can't mangle its `$` signs. Empty means nobody can sign in (login answers 503).
+  // An argon2 hash, base64-encoded so Compose can't mangle its `$` signs. Empty = the login made on the set-up page (login.ts).
   passwordHash: process.env.PASSWORD_HASH_B64
     ? Buffer.from(process.env.PASSWORD_HASH_B64, 'base64').toString('utf8')
     : '',
@@ -59,7 +72,7 @@ export const config = {
   plexToken: process.env.PLEX_TOKEN ?? '',
   plexAccountId: num('PLEX_ACCOUNT_ID', 1), // the server owner's account on this Plex server
   // Part of the webhook URL. Empty switches the webhook off (every call gets 404).
-  plexWebhookSecret: process.env.PLEX_WEBHOOK_SECRET ?? '',
+  plexWebhookSecret: webhookSecret(process.env.PLEX_WEBHOOK_SECRET),
   tvmazeUrl: (process.env.TVMAZE_URL ?? 'https://api.tvmaze.com').replace(/\/$/, ''),
   tvmazeGapMs: num('TVMAZE_GAP_MS', 700), // ~1.4 req/s: well under their limit, gentle on the router
   // Outgoing calls (http.ts): extra tries after the first, and the first wait, which doubles each time.

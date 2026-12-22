@@ -1,5 +1,6 @@
+# The base image is fixed by digest; take the new digest when you update.
 # --- build ---
-FROM node:22-alpine AS build
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS build
 # Needed to compile better-sqlite3 when no ready-made binary fits.
 RUN apk add --no-cache python3 make g++
 WORKDIR /app
@@ -13,7 +14,7 @@ COPY . .
 RUN npm run build && npm prune --omit=dev && mkdir -p server/node_modules
 
 # --- runtime ---
-FROM node:22-alpine
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
 # Only the built app and its runtime packages are copied in, without compilers or source code.
 ENV NODE_ENV=production
 WORKDIR /app
@@ -29,5 +30,5 @@ USER node
 EXPOSE 3000
 # The health route also reads the database, so a broken database shows as unhealthy.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/api/v1/health >/dev/null || exit 1
+  CMD wget -Y off -qO- "http://127.0.0.1:${PORT:-3000}/health" >/dev/null || exit 1
 CMD ["node", "server/dist/index.js"]

@@ -31,15 +31,11 @@ in a single SQLite file on your own server, and nothing gets lost when Plex or S
 git clone https://github.com/H0m3Lab/seenarr.git && cd seenarr
 cp docker-compose.example.yml docker-compose.yml   # adjust the data path, Plex/Sonarr URLs, port
 cp .env.example .env && chmod 600 .env
-docker compose build
-
-# login password: prints a base64 argon2 hash, paste it into .env as PASSWORD_HASH_B64
-printf '%s' 'your-password' | docker run --rm -i --network none seenarr:local node server/dist/cli.js hash-password
-
-docker compose up -d
+docker compose up -d --build
 ```
 
-Open `http://<host>:8210` and log in. Then add your Sonarr and Plex details (see below), or start by adding
+Open `http://<host>:8210` right away: **the first person to open it creates the login**. Forgot it?
+`docker exec seenarr node server/dist/cli.js reset-login`, and the next visitor creates a new one. Then add your Sonarr and Plex details (see below), or start by adding
 shows by hand. Seenarr is single-user and meant for your LAN. If you put it behind a reverse proxy, set
 `TRUST_PROXY` to the proxy's IP address (not `true`), `ALLOWED_HOSTS` to the name you open it under, and, with HTTPS,
 `COOKIE_SECURE=true`. Over plain HTTP the session cookie
@@ -50,12 +46,12 @@ travels unencrypted on your network.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `LOGIN_USERNAME` | `admin` | login username (not case-sensitive) |
-| `PASSWORD_HASH_B64` | | login password hash (see above; base64 so Compose can't mangle the `$` signs) |
+| `PASSWORD_HASH_B64` | | optional: a fixed login instead of the set-up page. Make it with `printf '%s' 'your-password' \| docker run --rm -i --network none seenarr:local node server/dist/cli.js hash-password` |
 | `SONARR_URL`, `SONARR_API_KEY` | | your Sonarr (Settings → General → API Key). Read-only use |
 | `PLEX_URL`, `PLEX_TOKEN` | | your Plex server and a Plex token. Read-only use |
 | `PLEX_ACCOUNT_ID` | `1` | whose plays count: `1` is the Plex server owner |
-| `PLEX_WEBHOOK_SECRET` | | optional. Add the webhook URL shown on the Settings page in Plex (needs Plex Pass) |
-| `COOKIE_SECURE` | `false` | `true` when served over HTTPS (a login over HTTPS gets a secure cookie anyway) |
+| `PLEX_WEBHOOK_SECRET` | | optional, at least 16 characters. Add the webhook URL shown on the Settings page in Plex (needs Plex Pass) |
+| `COOKIE_SECURE` | `false` | `true` when served over HTTPS (behind a proxy named in `TRUST_PROXY` that says https, the cookie is secure anyway) |
 | `TRUST_PROXY` | | your reverse proxy's IP address or CIDR, comma-separated for several (e.g. `192.0.2.10` or `192.0.2.10,192.0.2.11`). Only these may set `X-Forwarded-For`. Empty = no proxy: the header is ignored, so nobody can fake their IP to get around the login limit. `true` and hop counts are refused at startup |
 | `ALLOWED_HOSTS` | | host names the page may be opened under (comma-separated), e.g. your reverse proxy's name. IP addresses and `localhost` always work; any other name gets 421, so a DNS-rebinding web page can't reach Seenarr through your browser |
 | `DATA_DIR` | `/data` | where the SQLite database lives (back it up) |

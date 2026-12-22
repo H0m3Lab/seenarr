@@ -84,6 +84,9 @@ export async function syncSonarr() {
       if (matches.length > 1) {
         openReview(key, 'show_id_conflict', matches[0], `Sonarr's "${s.title}" matches ${matches.length} different shows`, { sonarrSeries: s.id, matches, ids });
         conflicts++;
+        // Still in Sonarr, only unclear which show it is: none of them may be marked "removed from Sonarr" below.
+        // Proven: test/phase1.test.ts "a series that matches two shows does not look removed".
+        for (const m of matches) seen.add(m);
         return null;
       }
       let id = matches[0];
