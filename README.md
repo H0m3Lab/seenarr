@@ -50,7 +50,7 @@ travels unencrypted on your network.
 | `SONARR_URL`, `SONARR_API_KEY` | | your Sonarr (Settings → General → API Key). Read-only use |
 | `PLEX_URL`, `PLEX_TOKEN` | | your Plex server and a Plex token. Read-only use |
 | `PLEX_ACCOUNT_ID` | `1` | whose plays count: `1` is the Plex server owner |
-| `PLEX_WEBHOOK_SECRET` | | optional, at least 16 characters. Add the webhook URL shown on the Settings page in Plex (needs Plex Pass) |
+| `PLEX_WEBHOOK_SECRET` | | optional, at least 16 characters. In Plex, add the webhook `http://<host>:8210/api/v1/webhooks/plex/<this secret>` (needs Plex Pass) |
 | `COOKIE_SECURE` | `false` | `true` when served over HTTPS (behind a proxy named in `TRUST_PROXY` that says https, the cookie is secure anyway) |
 | `TRUST_PROXY` | | your reverse proxy's IP address or CIDR, comma-separated for several (e.g. `192.0.2.10` or `192.0.2.10,192.0.2.11`). Only these may set `X-Forwarded-For`. Empty = no proxy: the header is ignored, so nobody can fake their IP to get around the login limit. `true` and hop counts are refused at startup |
 | `ALLOWED_HOSTS` | | host names the page may be opened under (comma-separated), e.g. your reverse proxy's name. IP addresses and `localhost` always work; any other name gets 421, so a DNS-rebinding web page can't reach Seenarr through your browser |
