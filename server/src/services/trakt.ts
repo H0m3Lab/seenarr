@@ -4,7 +4,7 @@
 // re-runs add nothing".
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { db } from '../db.js';
+import { backupTo, db } from '../db.js';
 import { addExternalWatch } from './events.js';
 import { addShowIds, findShowsByIds, isDeletedShow, type IdSet } from './identity.js';
 import { importsDir } from './prime.js';
@@ -175,7 +175,7 @@ export function previewTrakt(folder: string) {
  */
 export async function applyTrakt(folder: string) {
   const backup = path.join(importsDir(), `before-trakt-import-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-  await db.backup(backup);
+  await backupTo(backup);
   // First pass: find and add the missing shows. One that fails is listed as not found and the import goes on.
   const first = buildPlan(folder);
   const showsAdded: string[] = [];

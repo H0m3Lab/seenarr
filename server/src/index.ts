@@ -11,7 +11,7 @@ import { config } from './config.js';
 import { registerRoutes, WEBHOOK_PREFIX, isWebhookUrl } from './routes.js';
 import { registerHostGuard } from './hostguard.js';
 import { db } from './db.js';
-import { startScheduler } from './services/jobs.js';
+import { startScheduler, stopJobs } from './services/jobs.js';
 
 // --- App and logging ---
 const app = Fastify({
@@ -83,11 +83,12 @@ app.setNotFoundHandler((req, reply) => {
 await app.listen({ host: '0.0.0.0', port: config.port });
 startScheduler(app.log);
 
-// `docker stop`: finish running requests, close the database cleanly, then leave. Without this Docker waits 10 seconds
-// and kills the process.
+// `docker stop`: let running requests and syncs finish, close the database, then leave; after 8 seconds leave anyway
+// (Docker kills at 10). A sync cut off then is marked as interrupted at the next start and runs again; every write is a
+// transaction, so the database stays whole either way.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {
-    setTimeout(() => process.exit(0), 5000).unref();   // a hanging connection must not hold up the stop
-    void app.close().then(() => { db.close(); process.exit(0); });
+    setTimeout(() => process.exit(0), 8000).unref();
+    void app.close().then(stopJobs).then(() => { db.close(); process.exit(0); });
   });
 }

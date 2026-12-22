@@ -1,7 +1,7 @@
 // Opens the one SQLite database (DATA_DIR/tv-tracker.db), brings its tables up to date, and holds small shared helpers.
 // Importing this file is enough to create and migrate the database, so tests must set DATA_DIR before importing anything.
 import Database from 'better-sqlite3';
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
@@ -53,4 +53,11 @@ export function getSetting(key: string, fallback: string): string {
 
 export function setSetting(key: string, value: string) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+}
+
+// The copy made before an import. It gets its final name only when it is complete, so a stop halfway never leaves
+// something that looks like a good copy.
+export async function backupTo(file: string) {
+  await db.backup(`${file}.tmp`);
+  renameSync(`${file}.tmp`, file);
 }

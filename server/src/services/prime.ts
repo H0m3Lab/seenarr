@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
-import { db, getSetting, nowIso, setSetting } from '../db.js';
+import { backupTo, db, getSetting, nowIso, setSetting } from '../db.js';
 import { addExternalWatch } from './events.js';
 import { searchShows } from './tvmaze.js';
 
@@ -283,7 +283,7 @@ export async function previewPrime(file: string) {
 /** Adds the matched watches. A copy of the database is saved first, next to the import file. */
 export async function applyPrime(file: string) {
   const backup = path.join(importsDir(), `before-prime-import-${nowIso().replace(/[:.]/g, '-')}.db`);
-  await db.backup(backup);
+  await backupTo(backup);
   const plan = buildPlan(file);
   // All watches are added together, or none if one fails.
   let added = 0;

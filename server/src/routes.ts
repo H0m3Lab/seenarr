@@ -64,10 +64,9 @@ export function isWebhookUrl(raw: string): boolean {
   return p.toLowerCase().includes('/webhooks/');
 }
 
-// Compares a fingerprint of the current password hash with the stored one. Returns true when it cleared the sessions.
+// Signs everyone out when the password changed: compares a fingerprint of the current hash with the stored one, and
+// returns true when it cleared the sessions. Runs at start (the environment may hold a new password) and after set-up.
 // Proven: test/audit-claude.test.ts "a password change signs everyone out".
-// Sign everyone out when the password changed. Runs at start (a password in the environment changes with a restart) and
-// after set-up.
 // Before 0.2.6 a stolen cookie kept working for up to 30 days after a password change (Claude audit 2026-12-09).
 export function endSessionsIfPasswordChanged(passwordHash: string = currentLogin()?.passwordHash ?? '') {
   const mark = sha('seenarr-password:' + passwordHash);
@@ -145,7 +144,8 @@ export function registerRoutes(app: FastifyInstance) {
   const attempts = { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } };
 
   // --- First set-up: the first visitor creates the login ---
-  // Only an IP, localhost or a name in ALLOWED_HOSTS gets this far (hostguard.ts), so a foreign page can't claim it.
+  // By design anyone who can reach a new install can claim it, so the README says to do it right away. A web page from
+  // elsewhere can't: it can't send the x-tv-tracker header, and hostguard.ts stops made-up host names.
   // Proven: test/setup.test.ts.
   app.get('/api/v1/setup', async () => ({ needed: currentLogin() === null, minLength: MIN_PASSWORD }));
   app.post('/api/v1/setup', attempts, async (req, reply) => {

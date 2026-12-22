@@ -46,7 +46,7 @@ travels unencrypted on your network.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `LOGIN_USERNAME` | `admin` | login username (not case-sensitive) |
-| `PASSWORD_HASH_B64` | | optional: a fixed login instead of the set-up page. Make it with `printf '%s' 'your-password' \| docker run --rm -i --network none seenarr:local node server/dist/cli.js hash-password` |
+| `PASSWORD_HASH_B64` | | optional: a fixed login. It replaces one made on the set-up page. Make it with `printf '%s' 'your-password' \| docker run --rm -i --network none seenarr:local node server/dist/cli.js hash-password` |
 | `SONARR_URL`, `SONARR_API_KEY` | | your Sonarr (Settings → General → API Key). Read-only use |
 | `PLEX_URL`, `PLEX_TOKEN` | | your Plex server and a Plex token. Read-only use |
 | `PLEX_ACCOUNT_ID` | `1` | whose plays count: `1` is the Plex server owner |

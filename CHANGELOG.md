@@ -27,7 +27,9 @@ All notable changes to this project are documented here. The format follows
 - Trakt shows without a Trakt ID were all treated as one show.
 - "Link to TVmaze" that was refused still changed the show's conflict rule.
 - An empty number setting such as `PORT=` counted as 0; it means the default now.
-- A crash while saving a poster could leave half a picture. `docker stop` closes the database cleanly at once.
+- A crash while saving a poster could leave half a picture, and a stop during the copy made before an import half a copy that
+  looked complete.
+- `docker stop` lets a running sync finish (up to 8 seconds) and closes the database cleanly.
 
 ### Changed
 - Compose example: container logs capped at 30 MB.

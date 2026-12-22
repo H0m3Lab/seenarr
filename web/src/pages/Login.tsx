@@ -25,6 +25,8 @@ export function Login() {
       await qc.invalidateQueries({ queryKey: ['me'] });
     } catch (err) {
       setError((err as Error).message);
+      // Somebody else may have created the login meanwhile: ask again which form belongs here.
+      void qc.invalidateQueries({ queryKey: ['setup'] });
       setBusy(false);
     }
   };
@@ -48,7 +50,8 @@ export function Login() {
           <input type="password" autoComplete="new-password" value={password2} onChange={(e) => setPassword2(e.target.value)} />
         </label>
       )}
-      {error && <p className="error">{error}</p>}
+      {setup.isError && <p className="error" role="alert">Seenarr does not answer. Reload the page in a moment.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <button className="primary" disabled={busy || setup.isPending || !username || !password || (first && !password2)}>{first ? 'Create login' : 'Sign in'}</button>
     </form>
   );

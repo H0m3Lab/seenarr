@@ -74,6 +74,16 @@ test('reset-login signs everyone out and opens set-up again', async () => {
   assert.equal((await app.inject({ url: '/api/v1/setup' })).json().needed, true);
 });
 
+test('a login from the environment wins over the saved one', async () => {
+  const { hash } = await import('@node-rs/argon2');
+  assert.equal((await setup({ username: 'saved', password: PW, password2: PW })).statusCode, 200);
+  config.config.passwordHash = await hash('another good password');
+  assert.equal((await signIn('saved', PW)).statusCode, 401);
+  assert.equal((await signIn('admin', 'another good password')).statusCode, 200);
+  config.config.passwordHash = '';
+  login.resetLogin();
+});
+
 test('a login from the environment keeps working and closes set-up', async () => {
   const { hash } = await import('@node-rs/argon2');
   config.config.passwordHash = await hash(PW);

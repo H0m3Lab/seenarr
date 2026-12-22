@@ -16,6 +16,7 @@ let chain: Promise<unknown> = Promise.resolve();
 let log: Pick<FastifyBaseLogger, 'error'> = { error: () => {} };
 // Syncs waiting or running. A second request for the same one is dropped.
 const queued = new Set<Source>();
+let stopping = false;
 
 export function isBusy(source: Source) {
   return queued.has(source);
@@ -25,7 +26,7 @@ export function isBusy(source: Source) {
 // Never rejects: a failure is written to the run's log row, or to the app log if that row couldn't be made.
 // Proven: test/jobs.test.ts "a run whose INSERT fails does not reject, frees its slot, and later runs still happen".
 export function runJob(source: Source): Promise<void> {
-  if (queued.has(source)) return Promise.resolve();
+  if (stopping || queued.has(source)) return Promise.resolve();
   queued.add(source);
   // Every step, the INSERT included, sits inside try/finally and the chain ends in .catch, so one failure
   // (a locked or full database) can never stop every later sync or surface as an unhandled rejection.
@@ -50,6 +51,13 @@ export function runJob(source: Source): Promise<void> {
   }).catch((err) => log.error({ err }, `sync ${source} failed`));
   chain = run;
   return run;
+}
+
+// For a stop: no new runs from now on. Resolves when the runs already waiting or going are done.
+// Proven: test/jobs.test.ts "after stopJobs no new run starts".
+export function stopJobs(): Promise<unknown> {
+  stopping = true;
+  return chain;
 }
 
 // --- When syncs run ---

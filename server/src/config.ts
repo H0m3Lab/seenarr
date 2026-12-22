@@ -52,7 +52,8 @@ export function webhookSecret(raw: string | undefined): string {
 }
 
 // --- The settings ---
-// Secrets (password hash, Sonarr key, Plex token, webhook secret) come only from the environment. Never log this object.
+// Secrets (Sonarr key, Plex token, webhook secret, an optional password hash) come from the environment. Never log this
+// object. A login made on the set-up page is in the database instead (login.ts).
 export const config = {
   dataDir: process.env.DATA_DIR ?? '/data',
   port: num('PORT', 3000),
