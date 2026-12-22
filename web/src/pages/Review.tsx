@@ -1,8 +1,12 @@
+// Review page: what Seenarr couldn't settle by itself. Unplaced watches are plays that fit no known episode; show issues are
+// sources that disagree about a show. Nothing changes until you choose. File names and titles come from Plex and are
+// shown as plain text.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, epCode, fmtDate, post, type ShowDetail, type ShowSummary } from '../api';
 
+// --- Shapes of the answers ---
 interface ReviewItem {
   id: number;
   type: string;
@@ -24,12 +28,14 @@ interface Unmatched {
 
 interface Hit { tvmazeId: number; title: string; premiered: string | null; network: string | null }
 
+// --- Show issues ---
 function details(item: ReviewItem): string[] {
   const p = JSON.parse(item.payload) as { mismatches?: { sonarr: string; reason: string }[]; problems?: string[] };
   if (p.mismatches) return p.mismatches.map((m) => `${m.sonarr}: ${m.reason}`);
   return p.problems ?? [];
 }
 
+// Search TVmaze and pick the show by hand, for one that wasn't found by its IDs.
 function LinkTvmaze({ onPick, busy }: { onPick: (id: number) => void; busy: boolean }) {
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
@@ -53,6 +59,7 @@ function LinkTvmaze({ onPick, busy }: { onPick: (id: number) => void; busy: bool
   );
 }
 
+// One issue with the answers that fit its type. The server explains what each answer does (review routes in routes.ts).
 function ShowIssue({ item }: { item: ReviewItem }) {
   const qc = useQueryClient();
   const [more, setMore] = useState(false);
@@ -92,8 +99,11 @@ function ShowIssue({ item }: { item: ReviewItem }) {
   );
 }
 
+// --- Unplaced watches ---
+// The file name without its folders. It often shows best what was really played.
 const fileName = (item: { Media?: { Part?: { file?: string }[] }[] }) => item.Media?.[0]?.Part?.[0]?.file?.split(/[\\/]/).pop() ?? '';
 
+// One play: assign it to an episode or dismiss it. The episode list is there only once the group is open and its show is known.
 function UnmatchedRow({ row, episodes, selected, onSelect }: { row: Unmatched; episodes: ShowDetail['episodes'] | undefined; selected: boolean; onSelect: (on: boolean) => void }) {
   const qc = useQueryClient();
   const [pick, setPick] = useState('');
@@ -126,6 +136,7 @@ function UnmatchedRow({ row, episodes, selected, onSelect }: { row: Unmatched; e
   );
 }
 
+// All unplaced plays of one show, with bulk sending to another show. Data is loaded only after you open the group.
 function UnmatchedGroup({ showId, title, rows }: { showId: number | null; title: string; rows: Unmatched[] }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -192,10 +203,12 @@ function UnmatchedGroup({ showId, title, rows }: { showId: number | null; title:
   );
 }
 
+// --- The page ---
 export function ReviewPage() {
   const items = useQuery({ queryKey: ['review'], queryFn: () => api<ReviewItem[]>('/review') });
   const unmatched = useQuery({ queryKey: ['unmatched'], queryFn: () => api<Unmatched[]>('/unmatched') });
 
+  // Group by our show when it is known, otherwise by the name Plex uses.
   const groups = new Map<string, { showId: number | null; title: string; rows: Unmatched[] }>();
   for (const r of unmatched.data ?? []) {
     const fallback = (JSON.parse(r.payload) as { item: { grandparentTitle?: string } }).item.grandparentTitle ?? 'Unknown show';

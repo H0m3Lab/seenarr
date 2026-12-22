@@ -1,3 +1,5 @@
+// Every environment variable the server reads, with its default. Loaded once at startup by nearly every module.
+// A bad TRUST_PROXY throws here, so the server refuses to start rather than run with a weak login limit.
 import { isIP } from 'node:net';
 
 // --- TRUST_PROXY: which reverse proxies may tell us the client's real IP ---
@@ -30,11 +32,14 @@ function validIpOrCidr(e: string): boolean {
   return /^\d{1,3}$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128);
 }
 
+// Reads a number setting. Not set, or not a number, gives the fallback. Set but empty (`PORT=`) counts as 0.
 const num = (name: string, fallback: number) => {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && process.env[name] !== undefined ? v : fallback;
 };
 
+// --- The settings ---
+// Secrets (password hash, Sonarr key, Plex token, webhook secret) come only from the environment. Never log this object.
 export const config = {
   dataDir: process.env.DATA_DIR ?? '/data',
   port: num('PORT', 3000),
@@ -44,6 +49,7 @@ export const config = {
   // Host names the page may be opened under besides IP addresses and localhost (DNS-rebinding guard), comma-separated.
   allowedHosts: (process.env.ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
   username: (process.env.LOGIN_USERNAME ?? '').trim() || 'admin',
+  // An argon2 hash, base64-encoded so Compose can't mangle its `$` signs. Empty means nobody can sign in (login answers 503).
   passwordHash: process.env.PASSWORD_HASH_B64
     ? Buffer.from(process.env.PASSWORD_HASH_B64, 'base64').toString('utf8')
     : '',
@@ -52,9 +58,11 @@ export const config = {
   plexUrl: (process.env.PLEX_URL ?? '').replace(/\/$/, ''),
   plexToken: process.env.PLEX_TOKEN ?? '',
   plexAccountId: num('PLEX_ACCOUNT_ID', 1), // the server owner's account on this Plex server
+  // Part of the webhook URL. Empty switches the webhook off (every call gets 404).
   plexWebhookSecret: process.env.PLEX_WEBHOOK_SECRET ?? '',
   tvmazeUrl: (process.env.TVMAZE_URL ?? 'https://api.tvmaze.com').replace(/\/$/, ''),
   tvmazeGapMs: num('TVMAZE_GAP_MS', 700), // ~1.4 req/s: well under their limit, gentle on the router
+  // Outgoing calls (http.ts): extra tries after the first, and the first wait, which doubles each time.
   httpRetries: num('HTTP_RETRIES', 3),
   httpBackoffMs: num('HTTP_BACKOFF_MS', 2000),
   disableScheduler: process.env.DISABLE_SCHEDULER === 'true',

@@ -1,3 +1,6 @@
+// The watch history. Every "watched" or "unwatched" is a new row in watch_events; rows are never removed here,
+// and the only later change is marking one as a duplicate of another. The database view episode_state picks the winning row per episode, by precedence_at (see migrations/001_init.sql).
+// Called by routes.ts (your clicks), plex.ts, trakt.ts and prime.ts.
 import { randomUUID } from 'node:crypto';
 import { db, nowIso } from '../db.js';
 
@@ -11,6 +14,9 @@ interface EpisodeRef {
   event_id: number | null;
 }
 
+// --- Shared statements ---
+// Your own actions rank by the moment you clicked (`@at`), not by the date you typed. That way a watch dated last year
+// still beats an unwatch from last week. Proven: test/phase1.test.ts "a backdated manual watch still beats an earlier unwatch".
 const getEpisode = db.prepare(`
   SELECT e.id, e.show_id, e.season, e.number, e.title, st.state, st.event_id
   FROM episodes e LEFT JOIN episode_state st ON st.episode_id = e.id
@@ -20,8 +26,11 @@ const insertEvent = db.prepare(`
   INSERT INTO watch_events (episode_id, kind, source, occurred_at_utc, date_quality, precedence_at, source_event_key, raw_ref, recorded_at)
   VALUES (@episode_id, @kind, 'manual', @occurred, @quality, @at, @key, @raw, @at)`);
 
+// Two sources rarely report one viewing at the same second. Six hours joins them without merging a real rewatch next day.
+// Proven: test/phase2.test.ts "a play within 6 hours of another counts once but both records are kept".
 const SAME_WATCH_WINDOW_MS = 6 * 3600000;
 
+// --- Watches from outside: Plex, Trakt, Prime Video ---
 export interface ExternalWatch {
   episodeId: number;
   source: 'plex' | 'trakt' | 'prime' | 'netflix';
@@ -32,6 +41,7 @@ export interface ExternalWatch {
   dateQuality?: 'exact' | 'date_only';
 }
 
+// Proven: test/phase1.test.ts "a manual unwatch survives repeated resyncs, and old external records cannot undo it".
 /**
  * Add a watch from an outside source. Returns false if it was already recorded. Its rank is
  * its own viewed time, so re-reading an old record can't undo a later manual unwatch. A watch
@@ -56,6 +66,7 @@ export function addExternalWatch(w: ExternalWatch): boolean {
   return true;
 }
 
+// --- Your own marks and corrections ---
 export type WatchDate ={ mode: 'now' } | { mode: 'unknown' } | { mode: 'date'; at: string };
 
 /**
@@ -78,6 +89,7 @@ export function setWatched(episodeIds: number[], watched: boolean, date: WatchDa
         quality: occurred === null ? 'unknown' : !watched || date.mode === 'now' ? 'exact' : 'date_only',
         at,
         key: randomUUID(),
+        // What the episode was called at the time, so the record still makes sense if it is renumbered later.
         raw: JSON.stringify({ show_id: ep.show_id, season: ep.season, number: ep.number, title: ep.title }),
       });
       changed++;

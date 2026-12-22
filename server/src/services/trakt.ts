@@ -1,3 +1,7 @@
+// Import of a Trakt data export. Called by the import routes in routes.ts. Reads the export files (untrusted); while applying
+// it also looks up missing shows on TVmaze.
+// Proven: test/trakt.test.ts "Trakt plays match by ID, bulk clicks get no date, deleted shows stay out, unwatches win,
+// re-runs add nothing".
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { db } from '../db.js';
@@ -15,9 +19,11 @@ import { config } from '../config.js';
  * viewing times, so they are imported with the date unknown. Run only from the Import page.
  */
 
+// No slashes, so a folder name can't lead outside the imports folder. (untested)
 const DIR_RE = /^trakt[\w.-]*$/;
 const BULK_MINUTE = 25;
 
+// --- Export files ---
 interface TraktIds { trakt?: number; tvdb?: number | null; imdb?: string | null; tmdb?: number | null }
 interface TraktPlay {
   id: number;
@@ -49,6 +55,7 @@ function readPlays(folder: string): TraktPlay[] {
 
 const showIdSet = (ids: TraktIds): IdSet => ({ tvdb: ids.tvdb, imdb: ids.imdb, tmdb: ids.tmdb, trakt: ids.trakt });
 
+// Finds a show on TVmaze by TVDB ID, then IMDb ID. null when neither is known there or TVmaze doesn't answer.
 async function tvmazeIdFor(ids: TraktIds): Promise<number | null> {
   // values come from an import file: encoded, like tvmaze.ts (Claude audit 2026-12-09)
   const tries = [ids.tvdb ? `thetvdb=${encodeURIComponent(String(ids.tvdb))}` : null, ids.imdb ? `imdb=${encodeURIComponent(String(ids.imdb))}` : null].filter(Boolean);
@@ -59,8 +66,10 @@ async function tvmazeIdFor(ids: TraktIds): Promise<number | null> {
   return null;
 }
 
+// --- The plan: where each play would go ---
 type Plan = Awaited<ReturnType<typeof buildPlan>>;
 
+// Reads and sorts every play, without writing. Preview and apply both use it.
 function buildPlan(folder: string) {
   const plays = readPlays(folder);
   const episodes = plays.filter((p) => p.type === 'episode' && p.episode && p.show);
@@ -86,6 +95,7 @@ function buildPlan(folder: string) {
     const tId = s.ids.trakt ?? -1;
     if (!showFor.has(tId)) {
       const matches = findShowsByIds(showIdSet(s.ids));
+      // -1 marks a show whose IDs point at several of ours: its plays are reported, not guessed.
       showFor.set(tId, matches.length === 1 ? matches[0] : matches.length > 1 ? -1 : null);
     }
     const showId = showFor.get(tId)!;
@@ -104,6 +114,7 @@ function buildPlan(folder: string) {
       missing.set(tId, m);
       continue;
     }
+    // The episode's own TVDB ID first, because Trakt may number episodes differently. Then season and number.
     let episodeId: number | undefined;
     if (e.ids.tvdb) {
       const hit = byTvdb.get(String(e.ids.tvdb)) as { id: number; show_id: number } | undefined;
@@ -125,6 +136,7 @@ function buildPlan(folder: string) {
   return { plays: plays.length, movies: plays.length - episodes.length, planned, unplaced, missing: [...missing.values()], deleted: [...deleted.entries()].map(([show, plays]) => ({ show, plays })) };
 }
 
+// Turns a plan into the counts and lists the Import page shows.
 function summarise(plan: Plan) {
   const titleOf = db.prepare('SELECT title FROM shows WHERE id = ?').pluck();
   const shows = new Map<number, { showId: number; show: string; toAdd: number; newlyWatched: number; alreadyImported: number }>();
@@ -151,6 +163,7 @@ function summarise(plan: Plan) {
   };
 }
 
+// --- Preview and apply ---
 export function previewTrakt(folder: string) {
   return { folder, ...summarise(buildPlan(folder)) };
 }
@@ -162,6 +175,7 @@ export function previewTrakt(folder: string) {
 export async function applyTrakt(folder: string) {
   const backup = path.join(importsDir(), `before-trakt-import-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
   await db.backup(backup);
+  // First pass: find and add the missing shows. One that fails is listed as not found and the import goes on.
   const first = buildPlan(folder);
   const showsAdded: string[] = [];
   const showsNotFound: string[] = [];
@@ -180,6 +194,7 @@ export async function applyTrakt(folder: string) {
       showsNotFound.push(m.title);
     }
   }
+  // Second pass: plan again now that those shows exist, then add all watches together, or none if one fails.
   const plan = buildPlan(folder);
   let added = 0;
   db.transaction(() => {

@@ -1,3 +1,7 @@
+// Matches Sonarr's episodes to ours (which follow TVmaze's numbering) so the app knows which ones are downloaded.
+// Also holds the title comparison that plex.ts uses. Database only. Called after every Sonarr import, metadata refresh and
+// review answer. Titles and dates come from outside sources and often disagree, so an unclear match is never forced.
+// Proven: test/phase1.test.ts "unclear matches go to review rather than being assigned".
 import { db, nowIso } from '../db.js';
 import { closeReview, openReview } from './identity.js';
 import { isAired } from './progress.js';
@@ -25,6 +29,8 @@ interface Ep {
   orphaned: number;
 }
 
+// --- Comparing dates and titles ---
+// Same number but aired more than a week apart: probably two different episodes, so something else must confirm it.
 export const MAX_AIR_DATE_DRIFT_DAYS = 7;
 
 export const daysApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000;
@@ -55,11 +61,13 @@ export function findByTitle<T extends { title: string | null }>(eps: T[], title?
   return loose.length === 1 ? loose[0] : undefined;
 }
 
+// True only for a real, matching title. Two placeholders ("Episode 5", "TBA") are not a match.
 export const sameTitle = (a?: string | null, b?: string | null) => {
   const k = titleKey(a);
   return !!k && !GENERIC.test(k) && k === titleKey(b);
 };
 
+// --- Linking one show ---
 /**
  * Copies Sonarr's availability onto our episodes for one show. Touches availability only,
  * never watch history. Sonarr episodes that can't be matched confidently go to review
@@ -70,6 +78,7 @@ export function linkSonarr(showId: number) {
     const show = db.prepare('SELECT metadata_state, trust_numbering FROM shows WHERE id = ?').get(showId) as { metadata_state: string; trust_numbering: number };
     const sonarr = db.prepare('SELECT * FROM sonarr_episodes WHERE show_id = ?').all(showId) as SonarrEp[];
     const at = nowIso();
+    // Start from "nothing downloaded" and set it again below, so a file deleted in Sonarr stops showing here.
     db.prepare('UPDATE episodes SET has_file = 0, sonarr_monitored = 0 WHERE show_id = ? AND (has_file = 1 OR sonarr_monitored = 1)').run(showId);
 
     const insert = db.prepare(`INSERT INTO episodes (show_id, season, number, kind, title, overview, air_at_utc, air_date, created_at, updated_at)
@@ -83,6 +92,7 @@ export function linkSonarr(showId: number) {
     };
 
     const eps = () => db.prepare('SELECT id, season, number, kind, title, air_date, orphaned FROM episodes WHERE show_id = ?').all(showId) as Ep[];
+    // Withdrawn (orphaned) episodes are left out of all matching.
     const current = eps();
     const live = current.filter((e) => !e.orphaned);
     const bySlot = new Map(current.filter((e) => !e.orphaned && e.number !== null).map((e) => [`${e.season}:${e.number}`, e]));

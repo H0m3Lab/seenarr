@@ -1,6 +1,8 @@
+// Small display pieces shared by the pages: poster, progress bar, badges and the show row. They only draw what they are given.
 import { Link } from 'react-router-dom';
 import { epCode, fmtAir, fmtDate, type LastWatch, type ShowSummary } from './api';
 
+// Falls back to the show's title when there is no poster.
 export function Poster({ show }: { show: Pick<ShowSummary, 'poster_file' | 'title'> }) {
   return show.poster_file
     ? <img className="poster" src={`/api/v1/posters/${show.poster_file}`} alt="" loading="lazy" />
@@ -19,6 +21,7 @@ export function Availability({ available }: { available: boolean }) {
   return available ? <Badge kind="ok">Available</Badge> : null;
 }
 
+// Display names for where a watch came from. Recently Watched also builds its filter buttons from this list.
 export const SOURCE_LABEL:Record<string, string> = {
   manual: 'Marked by hand',
   plex: 'Plex',

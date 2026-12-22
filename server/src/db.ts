@@ -1,3 +1,5 @@
+// Opens the one SQLite database (DATA_DIR/tv-tracker.db), brings its tables up to date, and holds small shared helpers.
+// Importing this file is enough to create and migrate the database, so tests must set DATA_DIR before importing anything.
 import Database from 'better-sqlite3';
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -6,6 +8,8 @@ import { config } from './config.js';
 
 mkdirSync(config.dataDir, { recursive: true });
 export const db = new Database(path.join(config.dataDir, 'tv-tracker.db'));
+// WAL: reads keep working during a write. foreign_keys is off by default in SQLite; with it on, a show that still has
+// episodes or history can't be deleted by mistake. Proven: test/phase1.test.ts "history tables cannot be emptied through a show delete".
 db.pragma('journal_mode = WAL');
 db.pragma('synchronous = NORMAL');
 db.pragma('foreign_keys = ON');
@@ -21,6 +25,9 @@ export function toUtc(value?: string | null): string | null {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 }
 
+// --- Migrations ---
+// Runs each new file in server/migrations once, in name order. Each file and its "done" mark share one transaction, so a
+// file that fails leaves nothing half applied; the error then stops the server from starting.
 function migrate() {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
   const dir = fileURLToPath(new URL('../migrations', import.meta.url));
@@ -37,6 +44,8 @@ function migrate() {
 // Runs on import: other modules prepare statements as they load, so the tables must exist first.
 migrate();
 
+// --- Settings table ---
+// Simple text values the app changes itself (sync intervals, Prime show links), unlike config.ts which is read-only.
 export function getSetting(key: string, fallback: string): string {
   const v = db.prepare('SELECT value FROM settings WHERE key = ?').pluck().get(key) as string | undefined;
   return v ?? fallback;

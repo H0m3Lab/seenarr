@@ -1,3 +1,7 @@
+// Plex: the regular sync of watch history, and the webhook that reports a play right away. Plex is only read, never changed.
+// Flow for each play: find the show by outside IDs, find the episode, then record the watch. A play that can't be placed
+// goes to unmatched_watches with the reason (bonus files and plays of deleted shows are left out). Called by jobs.ts and routes.ts.
+// Untrusted: everything Plex sends, file names included, and the whole webhook body.
 import { config } from '../config.js';
 import { db, nowIso } from '../db.js';
 import { fetchRetry, HttpError } from '../http.js';
@@ -6,6 +10,7 @@ import { addShowIds, createShow, DELETED_REASON, findShowsByIds, isDeletedShow, 
 import { daysApart, findByTitle, MAX_AIR_DATE_DRIFT_DAYS, sameTitle } from './link.js';
 import { refreshShow } from './tvmaze.js';
 
+// --- What Plex sends (only the fields used here) ---
 interface PlexGuid { id: string }
 
 export interface PlexEpisode {
@@ -31,6 +36,7 @@ interface PlexShow {
   Guid?: PlexGuid[];
 }
 
+// --- Calling Plex ---
 async function get<T>(path: string): Promise<T> {
   if (!config.plexUrl || !config.plexToken) throw new Error('Plex is not configured');
   // The token travels in a header, so it can't end up in a logged URL or error message.
@@ -40,6 +46,7 @@ async function get<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+// Reads a long list 1000 items at a time until Plex has no more.
 async function getAll<T>(path: string): Promise<T[]> {
   const out: T[] = [];
   const join = path.includes('?') ? '&' : '?';
@@ -55,6 +62,8 @@ export async function testPlex(): Promise<string> {
   return `Connected, Plex ${m.version}, Plex Pass ${m.myPlexSubscription ? 'active' : 'not active'}`;
 }
 
+// --- Which show is it? ---
+// Plex writes outside IDs as "tvdb://12345". This returns the part after the slashes for one provider.
 const guidOf = (item: { Guid?: PlexGuid[] }, provider: string) =>
   item.Guid?.find((g) => g.id.startsWith(`${provider}://`))?.id.slice(provider.length + 3);
 
@@ -63,6 +72,8 @@ const showIdSet = (s: PlexShow): IdSet => ({ tvdb: guidOf(s, 'tvdb'), imdb: guid
 type ShowLookup = { showId: number | null; reason: string };
 const NOT_TRACKED = 'Show not in the tracker';
 
+// A hold (table plex_holds) marks a Plex show that Plex itself matched wrongly. Nothing from it is recorded automatically.
+// Proven: test/phase2.test.ts "a held Plex show records nothing, even with valid episode IDs, until assigned in bulk".
 const holdReason = (guid?: string) =>
   guid ? (db.prepare('SELECT reason FROM plex_holds WHERE plex_guid = ?').pluck().get(guid) as string | undefined) : undefined;
 
@@ -84,6 +95,8 @@ function findShow(s: PlexShow): ShowLookup {
   return { showId: null, reason: Object.values(external).some(Boolean) ? NOT_TRACKED : 'Plex has no external IDs for this show' };
 }
 
+// Proven: test/phase2.test.ts "a show the webhook adds while a sync is running is not added twice" and
+// "a show deleted while a sync is running is not brought back".
 /**
  * A show gone from Sonarr is still yours: add it by external ID, never by title. Returns whether it was added.
  * A sync and a webhook can both get here for one show, and you can delete one meanwhile, so whether it is really
@@ -104,6 +117,7 @@ async function addMissingShow(s: PlexShow): Promise<boolean> {
   return added;
 }
 
+// --- Clues from the file name ---
 const fileOf = (item: PlexEpisode) => item.Media?.[0]?.Part?.[0]?.file ?? '';
 const baseName = (file: string) => (file.split(/[\\/]/).pop() ?? '').replace(/\.[a-z0-9]{2,4}$/i, '');
 
@@ -120,6 +134,7 @@ export function isExtra(file: string): boolean {
   return parts.slice(0, -1).some((p) => /(?:^|[ ._-])(?:extras|featurettes|bonus|behind[ ._-]the[ ._-]scenes)(?:[ ._-]|$)/i.test(p));
 }
 
+// Words that end the title part of a release name: quality, source, codec and similar.
 const RELEASE_TAG = /^(?:\d{3,4}p|4k|uhd|hdr|web|webrip|web-dl|webdl|hdtv|bluray|blu-ray|remux|amzn|nf|dsnp|hulu|atvp|hmax|max|pcok|repack|proper|internal|x264|x265|h264|h265|hevc|avc|10bit|ddp?\d.*|dd\+?\d.*|aac.*|eac3.*)$/i;
 
 /** The episode title in a release-style file name: "Show.S16E01.Mysteries.of.the.Pyramid.1080p..." */
@@ -148,6 +163,9 @@ function byTitle(showId: number, item: PlexEpisode, slot?: { id: number; title: 
   return null;
 }
 
+// --- Which episode is it? ---
+// Order: hold, bonus file, the episode's TVDB ID, then season and number (if the air dates disagree,
+// the title decides), then title alone.
 /** Place a Plex episode on one of ours, or explain why it can't be placed. */
 function matchEpisode(item: PlexEpisode, showId: number | null): { episodeId: number | null; showId: number | null; reason: string } {
   // Checked first: a held show's episode IDs are exactly what can't be trusted.
@@ -193,6 +211,8 @@ function matchEpisode(item: PlexEpisode, showId: number | null): { episodeId: nu
   return { episodeId: null, showId, reason: `No S${season}E${number} in this show's episode list` };
 }
 
+// --- Recording plays ---
+// What Plex said about the play, stored with the watch so a wrong match can be traced later.
 const rawRef = (item: PlexEpisode, showTitle?: string) => ({
   ratingKey: item.ratingKey,
   guid: item.guid,
@@ -206,6 +226,7 @@ const rawRef = (item: PlexEpisode, showTitle?: string) => ({
 });
 
 const toIso = (unixSeconds: number) => new Date(unixSeconds * 1000).toISOString();
+// Same account, episode and time give the same key, so reading a play twice adds one watch.
 const watchKey = (episodeId: number, viewedAt: number) => `${config.plexAccountId}:${episodeId}:${viewedAt}`;
 
 /** Record one play: as a watch if it can be placed, otherwise kept in the unmatched list. */
@@ -236,6 +257,7 @@ function recordPlay(item: PlexEpisode, viewedAt: number, showId: number | null, 
   return 'unmatched';
 }
 
+// --- Placing by hand (Review page) ---
 /** Assign an unmatched watch by hand. The watch is recorded under its original date. */
 export function assignUnmatched(id: number, episodeId: number): boolean {
   return db.transaction(() => {
@@ -274,6 +296,7 @@ export function bulkAssign(ids: number[], showId: number): { assigned: number; s
   })();
 }
 
+// --- The regular sync ---
 /**
  * Full reconciliation. Merges only: Plex losing a file, or showing an episode as unwatched,
  * never changes history. "Watched" means viewCount > 0, because Plex keeps lastViewedAt on
@@ -297,6 +320,8 @@ export async function syncPlex() {
       else plays.set(h.ratingKey, new Set([h.viewedAt]));
     }
   }
+  // An empty answer is far more likely a Plex fault than a real wipe.
+  // Proven: test/phase2.test.ts "an empty Plex library changes nothing, and Plex being down fails cleanly".
   const known = db.prepare('SELECT COUNT(*) FROM episodes WHERE in_plex = 1').pluck().get() as number;
   if (episodes.length === 0 && known > 0) throw new Error(`Plex returned no episodes but ${known} were known; changing nothing`);
 
@@ -308,6 +333,7 @@ export async function syncPlex() {
   });
   lookUpShows();
 
+  // Add shows you watched that aren't here yet. This waits on TVmaze, so it happens outside the big transaction below.
   let showsAdded = 0;
   for (const key of new Set(watched.map((e) => e.grandparentRatingKey ?? ''))) {
     const s = showByKey.get(key);
@@ -331,6 +357,7 @@ export async function syncPlex() {
         counts.inPlex++;
       }
     }
+    // Each episode can have several plays. Plex's "last viewed" is added in case the play history lacks it.
     for (const e of watched) {
       const look = lookups.get(e.grandparentRatingKey ?? '');
       const times = new Set(plays.get(e.ratingKey) ?? []);
@@ -348,6 +375,7 @@ export async function syncPlex() {
   return counts;
 }
 
+// --- The webhook ---
 export interface PlexWebhook {
   event?: string;
   Account?: { id?: number };
@@ -370,6 +398,8 @@ export function parseWebhook(body: Buffer, contentType: string): PlexWebhook | n
   }
 }
 
+// Proven for other accounts, other events and repeats: test/phase2.test.ts "webhook: only your scrobbles count, it records
+// the same key as reconciliation, archived stays".
 /**
  * The webhook is only a prompt: the watch details are re-read from Plex, so it records the
  * same key reconciliation would and a spoofed or repeated call can't invent a date.
@@ -377,6 +407,7 @@ export function parseWebhook(body: Buffer, contentType: string): PlexWebhook | n
 export async function handleWebhook(hook: PlexWebhook): Promise<'ignored' | 'added' | 'known' | 'unmatched' | 'not_watched'> {
   if (hook.event !== 'media.scrobble' || hook.Metadata?.type !== 'episode' || !hook.Metadata.ratingKey) return 'ignored';
   if (hook.Account?.id !== config.plexAccountId) return 'ignored';
+  // The key comes from the request: encoded, so it can't point at another Plex address. (untested)
   const key = encodeURIComponent(hook.Metadata.ratingKey);
   const { MediaContainer: m } = await get<{ MediaContainer: { Metadata?: PlexEpisode[] } }>(`/library/metadata/${key}?includeGuids=1`);
   const item = m.Metadata?.[0];

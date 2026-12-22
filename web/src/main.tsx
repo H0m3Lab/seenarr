@@ -1,3 +1,4 @@
+// Starts the web app: sign-in check, top menu and the list of pages. Loaded by web/index.html.
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
@@ -14,17 +15,21 @@ import { ImportPage } from './pages/Import';
 import { RecentPage } from './pages/Recent';
 import './styles.css';
 
+// Failed reads are tried twice more, except "not signed in", which trying again can't fix.
 const client = new QueryClient({
   defaultOptions: {
     queries: { refetchOnWindowFocus: false, retry: (n, err) => !(err instanceof ApiError && err.status === 401) && n < 2 },
   },
 });
 
+// Asks the server whether we are signed in and shows the sign-in page if that fails. This only decides what to draw;
+// the server checks every request itself.
 function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: () => api('/me') });
   if (me.isLoading) return <div className="loading">Loading…</div>;
   if (me.isError) return <Login />;
 
+  // A full page load, so no show data stays in the browser's memory after signing out.
   const logout = async () => {
     await post('/logout');
     window.location.href = '/';

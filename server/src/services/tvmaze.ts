@@ -1,3 +1,6 @@
+// TVmaze: show details, episode lists, posters, search and Add Show. Called by jobs.ts, routes.ts, plex.ts and trakt.ts.
+// Writes shows, episodes and DATA_DIR/posters. Everything TVmaze sends is untrusted, picture addresses included.
+// A bad or missing answer must never cost you episodes or history.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
@@ -6,6 +9,7 @@ import { fetchRetry, HttpError } from '../http.js';
 import { addShowIds, closeReview, createShow, findShowsByIds, forgetDeletedIds, getShowIds, openReview, sortTitle } from './identity.js';
 import { linkSonarr } from './link.js';
 
+// --- What TVmaze sends (only the fields used here) ---
 export interface TvmShow {
   id: number;
   name: string;
@@ -31,6 +35,7 @@ interface TvmEpisode {
   summary?: string | null;
 }
 
+// --- Calling TVmaze ---
 // One request at a time, spaced out, across every caller.
 let queue: Promise<unknown> = Promise.resolve();
 function throttled<T>(fn: () => Promise<T>): Promise<T> {
@@ -42,6 +47,7 @@ function throttled<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+// null means TVmaze doesn't have it (404). Any other failure throws, so "not found" is never confused with "is down".
 async function getJson<T>(p: string): Promise<T | null> {
   return throttled(async () => {
     const url = `${config.tvmazeUrl}${p}`;
@@ -58,6 +64,7 @@ export async function testTvmaze(): Promise<string> {
   return 'Connected';
 }
 
+// --- Turning their data into ours ---
 const STATUS: Record<string, string> = {
   Running: 'Returning',
   Ended: 'Ended',
@@ -65,6 +72,7 @@ const STATUS: Record<string, string> = {
   'To Be Determined': 'Unknown',
 };
 
+// TVmaze descriptions contain HTML. Only plain text is kept; the web app shows it as text too.
 const stripHtml = (html?: string | null) =>
   html
     ? html.replace(/<[^>]+>/g, '')
@@ -79,8 +87,11 @@ const externalIds = (t: TvmShow) => ({
   tvrage: t.externals?.tvrage,
 });
 
+// --- Posters ---
 const POSTER_MAX_BYTES = 5 * 1024 * 1024;
 
+// Stops a tampered answer from making the server fetch from other addresses, such as machines on your network.
+// Proven: test/audit-agy.test.ts "posters come only from TVmaze over https".
 /** True only for https URLs on TVmaze's own hosts (the poster URL comes from an outside API response). */
 export function posterUrlOk(url: string): boolean {
   try {
@@ -91,6 +102,8 @@ export function posterUrlOk(url: string): boolean {
   }
 }
 
+// Saves the poster as <show id>.jpg and returns that name, or null if it was refused. Redirects are refused, because they could
+// lead off TVmaze's hosts, and the size is capped while downloading. (redirect and size limits untested)
 async function fetchPoster(showId: number, url: string): Promise<string | null> {
   if (!posterUrlOk(url)) return null;
   const res = await throttled(() => fetchRetry(url, { redirect: 'error' }));
@@ -112,6 +125,10 @@ async function fetchPoster(showId: number, url: string): Promise<string | null> 
   return file;
 }
 
+// --- Merging the episode list ---
+// Rows are matched by TVmaze ID first, then by season and number, so history stays on the right episode when TVmaze renumbers.
+// Runs inside refreshShow's transaction. Proven: test/phase1.test.ts "metadata dropping or renumbering an episode keeps
+// its history attached".
 /** Merge TVmaze's episode list. Episodes it no longer lists are flagged, never removed. */
 function applyEpisodes(showId: number, list: TvmEpisode[]) {
   const at = nowIso();
@@ -168,6 +185,8 @@ function applyEpisodes(showId: number, list: TvmEpisode[]) {
   return { added, orphaned };
 }
 
+// --- Refreshing one show ---
+// Proven for an empty list: test/phase1.test.ts "an empty TVmaze list never withdraws episodes that were known".
 /** Fetch and merge one show. Provider failures throw and leave existing data untouched. */
 export async function refreshShow(showId: number): Promise<'ok' | 'not_found' | 'needs_review'> {
   const ids = getShowIds(showId);
@@ -200,6 +219,7 @@ export async function refreshShow(showId: number): Promise<'ok' | 'not_found' | 
 
   const posterUrl = tv.image?.medium ?? tv.image?.original ?? null;
   const known = db.prepare('SELECT poster_url, poster_file FROM shows WHERE id = ?').get(showId) as { poster_url: string | null; poster_file: string | null };
+  // Only a changed poster is downloaded. If that fails, the old one stays and the next refresh tries again.
   const posterFile = posterUrl && posterUrl !== known.poster_url ? await fetchPoster(showId, posterUrl).catch(() => null) : null;
 
   const show = tv;
@@ -239,6 +259,8 @@ export async function refreshShow(showId: number): Promise<'ok' | 'not_found' | 
   return result;
 }
 
+// --- The metadata pass (scheduled) ---
+// Shows TVmaze doesn't have are asked about once a week, not every pass.
 const NOT_FOUND_RETRY_MS = 7 * 86400000;
 
 /** Pending, failed and stale shows, plus any whose version moved in TVmaze's update index. */
@@ -276,6 +298,7 @@ export async function syncMetadata() {
   return errors.length ? { ...counts, errors } : counts;
 }
 
+// --- Search and Add Show ---
 export async function searchShows(q: string) {
   const hits = (await getJson<{ score: number; show: TvmShow }[]>(`/search/shows?q=${encodeURIComponent(q)}`)) ?? [];
   return hits.map(({ show }) => {

@@ -1,9 +1,13 @@
+// Sonarr import: copies its series list and which episodes are downloaded. Sonarr is only read (GET requests), never changed.
+// Called by jobs.ts, and testSonarr by the Settings page. Sonarr's answers are treated as outside data: shows are matched
+// by ID, and conflicting IDs go to the review queue.
 import { config } from '../config.js';
 import { db, nowIso, toUtc } from '../db.js';
 import { fetchRetry, HttpError } from '../http.js';
 import { addShowIds, closeReview, createShow, findShowsByIds, isDeletedShow, openReview, type IdSet } from './identity.js';
 import { linkSonarr } from './link.js';
 
+// --- What Sonarr sends (only the fields used here) ---
 interface SonarrSeries {
   id: number;
   title: string;
@@ -28,6 +32,8 @@ interface SonarrEpisode {
   airDateUtc?: string;
 }
 
+// --- Calling Sonarr ---
+// The API key travels in a header, so it never shows up in an error message or the sync log.
 async function get<T>(path: string): Promise<T> {
   if (!config.sonarrUrl || !config.sonarrKey) throw new Error('Sonarr is not configured');
   const url = `${config.sonarrUrl}/api/v3${path}`;
@@ -50,6 +56,9 @@ const seriesIds = (s: SonarrSeries): IdSet => ({
   tvrage: s.tvRageId,
 });
 
+// --- The import ---
+// Proven: test/phase1.test.ts "deleting a file, then removing the series from Sonarr, keeps the show and its history" and
+// "an empty list from Sonarr changes nothing".
 /**
  * Read-only import. New series arrive as 'discovered'. A series gone from Sonarr keeps its
  * show, episodes and history here, and only loses its availability.
@@ -67,6 +76,7 @@ export async function syncSonarr() {
   let conflicts = 0;
   for (const s of series) {
     const episodes = await get<SonarrEpisode[]>(`/episode?seriesId=${s.id}`);
+    // One transaction per series, so a failure part-way keeps the series already done and leaves the others for the next run.
     const showId = db.transaction(() => {
       const ids = seriesIds(s);
       const matches = findShowsByIds(ids);
@@ -93,6 +103,7 @@ export async function syncSonarr() {
       db.prepare('UPDATE shows SET in_sonarr = 1, sonarr_monitored = ?, sonarr_removed_at = NULL, updated_at = ? WHERE id = ?')
         .run(s.monitored ? 1 : 0, nowIso(), id);
       db.prepare('DELETE FROM sonarr_episodes WHERE show_id = ?').run(id);
+      // sonarr_episodes is only a copy of Sonarr's current list, so it is replaced each time. Watch history is elsewhere.
       const insert = db.prepare(`INSERT OR REPLACE INTO sonarr_episodes
         (sonarr_id, show_id, season, number, tvdb_id, has_file, monitored, title, overview, air_at_utc, air_date)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);

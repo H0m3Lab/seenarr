@@ -1,9 +1,12 @@
+// Show page: details, seasons and episodes of one show, with everything you can change about it: watched marks and dates,
+// tracking, refresh and delete.
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, epCode, fmtAir, fmtDate, post, type Episode, type ShowDetail, type Tracking } from '../api';
 import { Badge, Poster, ProgressBar } from '../components';
 
+// --- Dates and the episode row ---
 /** A date picker's value as local noon, so it stays the same day in any time zone. */
 const dateToIso = (value: string) => new Date(`${value}T12:00:00`).toISOString();
 const isoToDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-CA') : '');
@@ -37,6 +40,7 @@ function EpisodeRow({ ep, shownWatched, onToggle, onDate, busy }: { ep: Episode;
   );
 }
 
+// --- The page ---
 export function ShowPage() {
   const id = Number(useParams().id);
   const qc = useQueryClient();
@@ -64,6 +68,7 @@ export function ShowPage() {
     }
   };
 
+  // Runs any other action, shows its error, and reloads the data whether it worked or not.
   const act = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
     onMutate: () => setActionError(''),
@@ -71,6 +76,7 @@ export function ShowPage() {
     onSettled: () => void qc.invalidateQueries(),
   });
 
+  // Episodes grouped by season, in order.
   const seasons = useMemo(() => {
     const map = new Map<number, Episode[]>();
     for (const e of show?.episodes ?? []) {
@@ -94,6 +100,7 @@ export function ShowPage() {
     setOpenSeasons(next);
   };
 
+  // Marking always asks first. The server marks aired regular episodes only.
   const markSeason = (season: number, watched: boolean) => {
     if (!watched) {
       if (confirm(`Mark all of season ${season} unwatched? Each episode's watch stays in your history.`)) {
@@ -108,6 +115,7 @@ export function ShowPage() {
 
   const setTracking = (state: Tracking) => act.mutate(() => post('/shows/tracking', { ids: [id], state }));
 
+  // Asks once, and asks you to type the name when there is watch history to lose.
   const deleteShow = () => {
     const watched = show.episodes.filter((e) => e.state === 'watched').length;
     const warning = watched

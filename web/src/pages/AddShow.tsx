@@ -1,3 +1,4 @@
+// Add Show page: search TVmaze and add a result as followed. This is also the way to bring back a deleted show.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
@@ -17,6 +18,7 @@ interface Hit {
 export function AddShow() {
   const qc = useQueryClient();
   const nav = useNavigate();
+  // text is what you type, q is what was submitted. Searching only on submit keeps requests to TVmaze low.
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   const search = useQuery({ queryKey: ['search', q], queryFn: () => api<Hit[]>(`/search?q=${encodeURIComponent(q)}`), enabled: !!q, retry: false });

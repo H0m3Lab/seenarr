@@ -1,6 +1,10 @@
+// Works out where you are in each show: watched counts, what's next, what airs next, and the dashboard sections.
+// Nothing here is stored; it is calculated from episodes and the winning watch event each time. Called by routes.ts.
+// Only markShowsWatched writes, through events.ts.
 import { db } from '../db.js';
 import { setWatched, type WatchDate } from './events.js';
 
+// --- Shapes ---
 export interface EpisodeRow {
   id: number;
   show_id: number;
@@ -47,6 +51,7 @@ export interface Progress {
   availableUnwatched: number;
 }
 
+// --- Has it aired? ---
 export function localToday(now: Date): string {
   return now.toLocaleDateString('en-CA'); // YYYY-MM-DD in the server's time zone
 }
@@ -70,6 +75,8 @@ const brief = (e: EpisodeRow): EpisodeBrief => ({
 
 const inOrder = (a: EpisodeRow, b: EpisodeRow) => a.season - b.season || (a.number ?? 0) - (b.number ?? 0);
 
+// --- Progress of one show ---
+// Proven: test/phase1.test.ts "specials and unaired episodes stay out of progress; skipped episodes show separately".
 /** Specials, unaired and provider-orphaned episodes never count toward progress. */
 export function computeProgress(all: EpisodeRow[], now = new Date()): Progress {
   const regular = all.filter((e) => e.kind === 'regular' && e.number !== null).sort(inOrder);
@@ -95,6 +102,7 @@ export function computeProgress(all: EpisodeRow[], now = new Date()): Progress {
     lastBySource[src] = { ...brief(e), watchedAt: e.occurred_at_utc, source: e.source };
   }
 
+  // Two answers when you skipped something: the first episode you missed, and the next one after your latest watch.
   const next = unwatchedAired[0] ?? null;
   const after = last ? unwatchedAired.find((e) => inOrder(e, last!) > 0) ?? null : null;
   const toAir = current.filter((e) => !isAired(e, now) && (e.air_at_utc || e.air_date))[0] ?? null;
@@ -103,6 +111,7 @@ export function computeProgress(all: EpisodeRow[], now = new Date()): Progress {
     aired: aired.length,
     watched: watchedAired.length,
     remaining: unwatchedAired.length,
+    // Rounded down, so 100% only ever means every aired episode.
     percent: aired.length ? Math.floor((watchedAired.length / aired.length) * 100) : 0,
     lastWatched: last ? { ...brief(last), watchedAt: last.occurred_at_utc, source: last.source } : null,
     lastBySource,
@@ -113,6 +122,8 @@ export function computeProgress(all: EpisodeRow[], now = new Date()): Progress {
   };
 }
 
+// --- Reading episodes with their watched state ---
+// state is null for an episode that has no history at all.
 const EPISODE_COLUMNS = `
   e.id, e.show_id, e.season, e.number, e.kind, e.title, e.overview, e.air_at_utc, e.air_date, e.runtime,
   e.orphaned, e.has_file, e.in_plex, e.sonarr_monitored,
@@ -123,6 +134,7 @@ export function episodesForShow(showId: number): EpisodeRow[] {
     WHERE e.show_id = ? ORDER BY e.season, e.number, e.air_date, e.id`).all(showId) as EpisodeRow[];
 }
 
+// Proven: test/phase1.test.ts "mark all watched covers aired regular episodes only and keeps existing watch dates".
 /**
  * Whole shows: every aired regular episode, never specials, unaired or orphaned ones.
  * Already-watched episodes are skipped by setWatched, so their real dates stay.
@@ -136,6 +148,7 @@ export function markShowsWatched(showIds: number[], date: WatchDate = { mode: 'u
   return setWatched(ids, true, date);
 }
 
+// --- Show summaries ---
 export interface ShowRow {
   id: number;
   title: string;
@@ -167,6 +180,7 @@ export function summarise(show: ShowRow, eps: EpisodeRow[], now = new Date()): S
   };
 }
 
+// Reads all episodes in one query and groups them here; one query per show would be slow on a big library.
 export function allSummaries(now = new Date()): ShowSummary[] {
   const shows = db.prepare('SELECT * FROM shows ORDER BY sort_title').all() as ShowRow[];
   const eps = db.prepare(`SELECT ${EPISODE_COLUMNS} FROM episodes e LEFT JOIN episode_state st ON st.episode_id = e.id`).all() as EpisodeRow[];
@@ -179,6 +193,7 @@ export function allSummaries(now = new Date()): ShowSummary[] {
   return shows.map((s) => summarise(s, byShow.get(s.id) ?? [], now));
 }
 
+// --- Dashboard ---
 export const isEnded = (s: { status: string }) => s.status === 'Ended' || s.status === 'Canceled';
 
 /** Dashboard contains only shows you follow. An unfinished ended show is in both Continue and Ended. */

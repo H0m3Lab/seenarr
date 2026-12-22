@@ -1,3 +1,6 @@
+// Import of Prime Video history files from DATA_DIR/imports. Called by the import routes in routes.ts.
+// Reads the file (untrusted), asks TVmaze for suggestions during a preview, and writes only in applyPrime and linkPrimeShow.
+// Proven: test/prime.test.ts "preview places episodes carefully and adds nothing; apply adds once; re-running adds nothing".
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
@@ -12,7 +15,9 @@ import { searchShows } from './tvmaze.js';
  * unique title. Anything else is reported and left alone. Nothing here runs on a schedule.
  */
 
+// --- Import files ---
 export const importsDir = () => path.join(config.dataDir, 'imports');
+// No slashes, so a file name can't lead outside the imports folder. Checked again here, not only in routes.ts. (untested)
 const FILE_RE = /^[\w.-]+\.json$/;
 
 interface PrimeFile {
@@ -20,6 +25,7 @@ interface PrimeFile {
   entries: { date: string; title: string; kind: 'series' | 'movie'; episodes: string[]; gti: string }[];
 }
 
+// Newest first. A missing imports folder just means an empty list.
 export function listImportFiles() {
   try {
     return readdirSync(importsDir())
@@ -45,6 +51,7 @@ function readPrimeFile(file: string): PrimeFile {
 
 const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 
+// Text reduced for comparison: lower case, no accents or punctuation. Text without any Latin letters or digits becomes empty.
 export const norm = (s: string | null | undefined) =>
   (s ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/[’']/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -69,13 +76,17 @@ export function parseSeriesTitle(raw: string): { show: string; season: number | 
   return { show: t, season };
 }
 
+// Splits "Episode 7: Some Title" into number and title; null when it doesn't look like that.
 export function parseEpisode(raw: string): { number: number; title: string } | null {
   const m = /^Episode\s+(\d+)\s*:\s*(.*)$/i.exec(raw.trim());
   return m ? { number: Number(m[1]), title: m[2].trim() } : null;
 }
 
+// True for "Episode 7" or an empty title: it says no more than the number does.
 const isGenericTitle = (t: string) => /^(episode \d+|)$/.test(norm(t));
 
+// Loose check that two titles mean the same episode: equal, one inside the other, or at least half the words shared.
+// Only used when season and number already match.
 function titlesAgree(a: string | null, b: string): boolean {
   const x = norm(a);
   const y = norm(b);
@@ -95,6 +106,7 @@ function dayToIso(day: string): string | null {
 
 // ---- Show links you chose ----------------------------------------------------------------
 
+// Kept in the settings table as one JSON object: cleaned Amazon name to show id.
 const ALIAS_KEY = 'prime_show_links';
 const getLinks = (): Record<string, number> => JSON.parse(getSetting(ALIAS_KEY, '{}')) as Record<string, number>;
 
@@ -115,6 +127,8 @@ type Planned = {
 };
 type Unplaced = { day: string; primeShow: string; season: number | null; episode: string; reason: string };
 
+// Works out where every entry would go, without writing. Both preview and apply use it, so they follow the same rules.
+// Each entry ends up planned, unplaced (with a reason), missing (show not here) or skipped (movie, trailer, repeat).
 function buildPlan(file: string) {
   const data = readPrimeFile(file);
   const shows = db.prepare('SELECT id, title FROM shows').all() as { id: number; title: string }[];
@@ -161,6 +175,7 @@ function buildPlan(file: string) {
         continue;
       }
       const occurredAt = dayToIso(entry.date);
+      // Built from the file's own data, so importing the same file again finds the watches already there.
       const key = `${entry.gti}:${season ?? '?'}x${ep.number}:${entry.date}`;
       if (seen.has(key)) {
         repeats++; // Amazon sometimes lists the same play twice
@@ -188,6 +203,7 @@ function buildPlan(file: string) {
       const byTitle = generic ? [] : list.filter((e) => norm(e.title) === norm(ep.title));
       let match: Ep | undefined;
       let how: 'number' | 'title' = 'number';
+      // With a season: the number decides if the titles agree, otherwise a unique title. Without one: only a unique title.
       if (season !== null) {
         const slot = list.find((e) => e.season === season && e.number === ep.number);
         if (slot && (generic || titlesAgree(slot.title, ep.title))) match = slot;
@@ -220,6 +236,8 @@ function buildPlan(file: string) {
   return { planned, unplaced, missing: [...missing.values()].sort((a, b) => b.episodes - a.episodes), movies, trailers, repeats, entries: data.entries.length };
 }
 
+// --- Preview and apply ---
+// TVmaze suggestions are kept for an hour, because the preview runs again after every link you choose.
 const suggestionCache = new Map<string, { at: number; hits: Awaited<ReturnType<typeof searchShows>> }>();
 
 async function suggestionsFor(name: string) {
@@ -230,6 +248,7 @@ async function suggestionsFor(name: string) {
   return hits;
 }
 
+// The numbers and lists shown on the Import page. Adds nothing.
 export async function previewPrime(file: string) {
   const plan = buildPlan(file);
   const byShow = new Map<string, { show: string; showId: number; newWatches: number; alreadyImported: number; newlyWatched: number; byTitle: number }>();
@@ -264,6 +283,7 @@ export async function applyPrime(file: string) {
   const backup = path.join(importsDir(), `before-prime-import-${nowIso().replace(/[:.]/g, '-')}.db`);
   await db.backup(backup);
   const plan = buildPlan(file);
+  // All watches are added together, or none if one fails.
   let added = 0;
   db.transaction(() => {
     for (const p of plan.planned) {

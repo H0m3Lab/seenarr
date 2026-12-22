@@ -1,9 +1,12 @@
+// My Shows page: every show as a grid, with filters, search, sorting and actions on many shows at once.
+// All shows are loaded once and filtered in the browser.
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, post, type ShowSummary, type Tracking } from '../api';
 import { Poster, ProgressBar } from '../components';
 
+// --- Filters and sorting ---
 const ended = (s: ShowSummary) => s.status === 'Ended' || s.status === 'Canceled';
 const following = (s: ShowSummary) => s.tracking_state === 'following';
 /** Every aired regular episode watched. A show with nothing aired yet doesn't count as done. */
@@ -28,9 +31,11 @@ const SORTS: Record<string, { label: string; cmp: (a: ShowSummary, b: ShowSummar
   percent: { label: '% complete', cmp: (a, b) => b.progress.percent - a.progress.percent },
 };
 
+// --- The page ---
 export function MyShows() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
+  // The filter lives in the page address, so links and the back button work. An unknown one falls back to Following.
   const filter = FILTERS[params.get('filter') ?? ''] ? params.get('filter')! : 'following';
   // Remembered on this device, so it stays on across visits and filters.
   const [hideDone, setHideDone] = useState(() => localStorage.getItem('hideFullyWatched') === '1');
@@ -53,6 +58,7 @@ export function MyShows() {
       .sort(SORTS[sort].cmp);
   }, [data, filter, q, sort, hideDone]);
 
+  // --- Actions on the selected shows ---
   const setTracking = useMutation({
     mutationFn: (state: Tracking) => post('/shows/tracking', { ids: [...selected], state }),
     onSuccess: () => {
@@ -73,6 +79,7 @@ export function MyShows() {
     onError: (err) => setMarkResult((err as Error).message),
   });
 
+  // Counts first and asks first. The server skips episodes already watched, so their dates stay.
   const markAllWatched = () => {
     const picked = (data ?? []).filter((s) => selected.has(s.id));
     const left = picked.reduce((n, s) => n + Math.max(0, s.progress.aired - s.progress.watched), 0);
@@ -92,6 +99,7 @@ export function MyShows() {
     setSelected(next);
   };
 
+  // Clears the selection, so an action can't hit shows picked under another filter.
   const pickFilter = (key: string) => {
     setSelected(new Set());
     setParams({ filter: key });

@@ -1,8 +1,12 @@
+// Who is who: links our shows to their IDs at TVmaze, TVDB, IMDb, TMDB, Sonarr, Plex and Trakt. Shows are matched by these
+// IDs, never by title. Also remembers deleted shows and writes the review queue.
+// Database only, no network. Used by every sync and import; the IDs passed in come from outside systems.
 import { db, nowIso } from '../db.js';
 
 export type Provider = 'tvmaze' | 'tvdb' | 'imdb' | 'tmdb' | 'tvrage' | 'sonarr' | 'plex' | 'trakt';
 export type IdSet = Partial<Record<Provider, string | number | null | undefined>>;
 
+// --- Finding a show by its IDs ---
 export const sortTitle = (t: string) => t.replace(/^(the|a|an)\s+/i, '').toLowerCase();
 
 /** Non-empty IDs only; Sonarr uses 0 and '' for "none". */
@@ -23,8 +27,10 @@ export function findShowsByIds(ids: IdSet): number[] {
   return [...found];
 }
 
+// --- Deleted shows stay deleted ---
 export const DELETED_REASON = 'Show was deleted in TV Tracker';
 
+// Proven: test/phase1.test.ts "deleting a show by hand keeps a snapshot, and Sonarr cannot bring it back; Add Show can".
 /** True if any of these IDs belongs to a show you deleted. Syncs must not re-create it. */
 export function isDeletedShow(ids: IdSet): boolean {
   const q = db.prepare('SELECT 1 FROM deleted_show_ids WHERE provider = ? AND external_id = ?');
@@ -41,6 +47,7 @@ export function forgetDeletedIds(ids: IdSet) {
   }
 }
 
+// --- Adding IDs and shows ---
 export function getShowIds(showId: number): Partial<Record<Provider, string>> {
   const rows = db.prepare('SELECT provider, external_id FROM show_ids WHERE show_id = ?').all(showId) as { provider: Provider; external_id: string }[];
   return Object.fromEntries(rows.map((r) => [r.provider, r.external_id]));
@@ -65,6 +72,7 @@ export function addShowIds(showId: number, ids: IdSet, ignoreDifferences = false
   return conflicts;
 }
 
+// Adds a bare show. The caller must attach its IDs in the same transaction, or a parallel sync could add it twice.
 export function createShow(title: string, tracking: 'discovered' | 'following'): number {
   const at = nowIso();
   return Number(
@@ -73,6 +81,9 @@ export function createShow(title: string, tracking: 'discovered' | 'following'):
   );
 }
 
+// --- Review queue ---
+// One item per problem (`key`). Reporting it again refreshes the text. An item that closed by itself opens again;
+// one you resolved stays resolved, so you aren't asked twice.
 export function openReview(key: string, type: string, showId: number | null, summary: string, payload: unknown) {
   const at = nowIso();
   db.prepare(`
@@ -84,6 +95,7 @@ export function openReview(key: string, type: string, showId: number | null, sum
   `).run(key, type, showId, summary, JSON.stringify(payload), at, at);
 }
 
+// The problem went away by itself. Leaves items you resolved as they are.
 export function closeReview(key: string) {
   db.prepare(`UPDATE review_queue SET status = 'closed_auto', updated_at = ? WHERE dedupe_key = ? AND status = 'open'`).run(nowIso(), key);
 }

@@ -1,3 +1,4 @@
+// Recently Watched page: one row per show with its latest watch, filtered by source. Uses the same data as My Shows.
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -26,6 +27,7 @@ export function RecentPage() {
   const { data, error } = useQuery({ queryKey: ['shows'], queryFn: () => api<ShowSummary[]>('/shows') });
 
   const rows = useMemo(() => byRecent(data ?? [], source), [data, source]);
+  // One button per source that has watches; the chosen one stays visible even when empty.
   const chips = useMemo(
     () => [['', 'All'] as const, ...Object.entries(SOURCE_LABEL)]
       .map(([key, label]) => ({ key, label, count: byRecent(data ?? [], key).length }))

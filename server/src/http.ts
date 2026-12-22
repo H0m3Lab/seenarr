@@ -1,7 +1,10 @@
+// The one way the server calls other systems (Sonarr, Plex, TVmaze): fetch with a time limit and retries.
+// Callers check the answer themselves; nothing here trusts or reads the response body.
 import { config } from './config.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// The URL ends up in the error text, which is stored in the sync log. Never put a key or token in a URL passed here.
 export class HttpError extends Error {
   constructor(public status: number, public url: string) {
     super(`HTTP ${status} from ${url}`);
@@ -17,6 +20,7 @@ export async function fetchRetry(url: string, init: RequestInit = {}, timeoutMs 
       const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
       if (res.status === 429 || res.status >= 500) {
         lastErr = new HttpError(res.status, url);
+        // Drop the unread answer so its connection is freed before the next try.
         await res.body?.cancel();
         continue;
       }

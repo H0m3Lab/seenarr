@@ -1,3 +1,5 @@
+// Command line helper, run by hand in the container: `node server/dist/cli.js hash-password`.
+// Reads stdin, prints to stdout. It touches no files, no database and no network.
 import { hash } from '@node-rs/argon2';
 
 // hash-password: reads the password on stdin and prints base64(argon2 hash) for .env.

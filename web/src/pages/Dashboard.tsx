@@ -1,8 +1,10 @@
+// Dashboard, the start page: followed shows in sections. The server decides which show goes where (dashboard() in progress.ts).
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, type Dashboard, type ShowSummary } from '../api';
 import { ShowRow } from '../components';
 
+// One titled group of shows; an empty group is left out.
 function Section({ title, shows, mode }: { title: string; shows: ShowSummary[]; mode: React.ComponentProps<typeof ShowRow>['mode'] }) {
   if (!shows.length) return null;
   return (

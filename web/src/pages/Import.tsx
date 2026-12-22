@@ -1,8 +1,11 @@
+// Import page: Trakt exports and Prime Video files that were saved in the server's imports folder.
+// Both work the same way: preview first (changes nothing), then import after a confirmation.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, post } from '../api';
 
+// --- Shapes of the answers (server: services/prime.ts and services/trakt.ts) ---
 interface ImportFile { file: string; bytes: number; modified: string }
 interface Suggestion { tvmazeId: number; title: string; premiered: string | null; network: string | null; existingShowId: number | null }
 interface Preview {
@@ -28,6 +31,8 @@ interface TraktPreview {
 }
 interface TraktApplied extends TraktPreview { added: number; showsAdded: string[]; showsNotFound: string[]; backup: string }
 
+// --- Trakt ---
+// Uses the first export folder the server lists. Hidden when there is none.
 function TraktImport() {
   const qc = useQueryClient();
   const exports = useQuery({ queryKey: ['imports', 'trakt'], queryFn: () => api<{ folder: string; files: number }[]>('/imports/trakt') });
@@ -83,6 +88,7 @@ function TraktImport() {
   );
 }
 
+// --- Prime Video, and the page itself ---
 export function ImportPage() {
   const qc = useQueryClient();
   const files = useQuery({ queryKey: ['imports'], queryFn: () => api<ImportFile[]>('/imports') });
@@ -108,6 +114,7 @@ export function ImportPage() {
     },
     onError: (e) => setError((e as Error).message),
   });
+  // Remember which show an Amazon name means, then preview again so its episodes get placed.
   const link = useMutation({
     mutationFn: (b: { primeShow: string; showId?: number; tvmazeId?: number }) => post('/imports/prime/link', b),
     onMutate: () => setError(''),

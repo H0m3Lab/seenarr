@@ -1,9 +1,14 @@
+// How the web app talks to the server: one fetch helper, the shapes of the answers, and date and episode formatting.
+// The shapes mirror server/src/services/progress.ts and routes.ts; change both together.
+// --- Calling the API ---
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
 }
 
+// Returns the answer's JSON, or throws ApiError with the server's message and status.
+// X-TV-Tracker is required by the server for every change; another website can't send it from your browser.
 export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     method: init?.method ?? 'GET',
@@ -20,6 +25,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
 
 export const post = <T,>(path: string, body: unknown = {}) => api<T>(path, { method: 'POST', body });
 
+// --- Shapes of the answers ---
 export interface EpisodeBrief {
   id: number;
   season: number;
@@ -94,6 +100,7 @@ export interface Dashboard {
   ended: ShowSummary[];
 }
 
+// --- Display helpers ---
 export const epCode = (e: { season: number; number: number | null }) =>
   e.number === null ? `S${String(e.season).padStart(2, '0')} special` : `S${String(e.season).padStart(2, '0')}E${String(e.number).padStart(2, '0')}`;
 
@@ -101,6 +108,7 @@ export const epCode = (e: { season: number; number: number | null }) =>
 export const fmtDate = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
 
+// Date-only air dates are read as noon, so they don't slip to the day before in western time zones.
 export const fmtAir = (e: { air_at_utc: string | null; air_date: string | null }) =>
   e.air_at_utc
     ? fmtDate(e.air_at_utc)

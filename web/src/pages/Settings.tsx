@@ -1,8 +1,11 @@
+// Settings page: connection status, sync intervals, webhook status and the sync log.
+// Addresses and keys are set in the server's environment, not here; the server only says whether a key exists.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, post } from '../api';
 
+// --- Shapes of the answers ---
 interface Run {
   id?: number;
   source?: string;
@@ -22,6 +25,7 @@ interface Status {
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : 'Never');
 
+// --- One card per source: last sync, test, sync now, interval ---
 function Connection({ source, title, detail, busy, minutes, last }: { source: 'sonarr' | 'metadata' | 'plex'; title: string; detail: string; busy: boolean; minutes: number; last: Run | null }) {
   const qc = useQueryClient();
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -56,12 +60,15 @@ function Connection({ source, title, detail, busy, minutes, last }: { source: 's
   );
 }
 
+// --- The page ---
 export function Settings() {
+  // Refreshes every 3 seconds while a sync is running, otherwise not at all.
   const { data } = useQuery({
     queryKey: ['status'],
     queryFn: () => api<Status>('/settings/status'),
     refetchInterval: (q) => (q.state.data?.sonarr.busy || q.state.data?.metadata.busy || q.state.data?.plex.busy ? 3000 : false),
   });
+  // The busy flags are part of the key, so the log reloads when a sync starts or ends.
   const log = useQuery({ queryKey: ['log', data?.sonarr.busy, data?.metadata.busy, data?.plex.busy], queryFn: () => api<Run[]>('/sync-log') });
   if (!data) return <p className="muted">Loading…</p>;
   const c = data.counts;

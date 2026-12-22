@@ -1,3 +1,4 @@
+// Sign-in page, shown by main.tsx whenever the server says we aren't signed in.
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { post } from '../api';
@@ -15,6 +16,7 @@ export function Login() {
     setError('');
     try {
       await post('/login', { username, password });
+      // Asks "am I signed in?" again, which makes main.tsx switch to the app.
       await qc.invalidateQueries({ queryKey: ['me'] });
     } catch (err) {
       setError((err as Error).message);

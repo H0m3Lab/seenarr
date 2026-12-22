@@ -1,3 +1,5 @@
+// Background syncs: when they run, one at a time, with a log row per run in sync_runs. index.ts starts the scheduler;
+// routes.ts starts single runs (Sync now, or after a review answer). The syncs are in sonarr.ts, tvmaze.ts and plex.ts.
 import type { FastifyBaseLogger } from 'fastify';
 import { config } from '../config.js';
 import { db, getSetting, nowIso } from '../db.js';
@@ -12,12 +14,16 @@ const runners: Record<Source, () => Promise<unknown>> = { sonarr: syncSonarr, me
 let chain: Promise<unknown> = Promise.resolve();
 // Set by startScheduler() to the app's logger; silent in tests that only call runJob().
 let log: Pick<FastifyBaseLogger, 'error'> = { error: () => {} };
+// Syncs waiting or running. A second request for the same one is dropped.
 const queued = new Set<Source>();
 
 export function isBusy(source: Source) {
   return queued.has(source);
 }
 
+// --- Running one sync ---
+// Never rejects: a failure is written to the run's log row, or to the app log if that row couldn't be made.
+// Proven: test/jobs.test.ts "a run whose INSERT fails does not reject, frees its slot, and later runs still happen".
 export function runJob(source: Source): Promise<void> {
   if (queued.has(source)) return Promise.resolve();
   queued.add(source);
@@ -46,11 +52,13 @@ export function runJob(source: Source): Promise<void> {
   return run;
 }
 
+// --- When syncs run ---
 export const DEFAULT_MINUTES: Record<Source, number> = { sonarr: 60, metadata: 360, plex: 60 };
 export const minutesFor = (s: Source) => Number(getSetting(`sync_minutes_${s}`, String(DEFAULT_MINUTES[s]))) || DEFAULT_MINUTES[s];
 
 const RETRY_AFTER_ERROR_MINUTES = 15;
 
+// The last run comes from the database, so a restart doesn't trigger every sync again.
 const lastRun = (s: Source) =>
   db.prepare('SELECT started_at, status FROM sync_runs WHERE source = ? ORDER BY id DESC LIMIT 1').get(s) as { started_at: string; status: string } | undefined;
 
@@ -62,6 +70,7 @@ export function startScheduler(logger?: Pick<FastifyBaseLogger, 'error'>) {
   if (config.disableScheduler) return;
   const tick = () => {
     for (const s of ['sonarr', 'metadata', 'plex'] as Source[]) {
+      // A source that isn't set up is skipped instead of logging an error every time.
       if (s === 'sonarr' && (!config.sonarrUrl || !config.sonarrKey)) continue;
       if (s === 'plex' && (!config.plexUrl || !config.plexToken)) continue;
       const last = lastRun(s);

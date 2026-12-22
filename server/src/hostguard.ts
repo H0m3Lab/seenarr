@@ -4,6 +4,8 @@
 import { isIP } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 
+// True when a Host header is one we answer to. The header is untrusted. Missing or malformed counts as not allowed.
+// Proven: test/hostguard.test.ts "host names".
 export function hostAllowed(hostHeader: string | undefined, allowed: readonly string[]): boolean {
   if (!hostHeader) return false;
   let host = hostHeader.trim().toLowerCase();
@@ -14,6 +16,8 @@ export function hostAllowed(hostHeader: string | undefined, allowed: readonly st
   return isIP(host) !== 0 || host === 'localhost' || allowed.includes(host);
 }
 
+// Applies the check to every request. Must be the first hook added, so it runs before the login check and all routes.
+// Proven: test/hostguard.test.ts "a rebinding name gets 421 on every route, an allowed one passes".
 export function registerHostGuard(app: FastifyInstance, allowed: readonly string[]): void {
   app.addHook('onRequest', async (req, reply) => {
     if (!hostAllowed(req.headers.host, allowed)) {
