@@ -203,6 +203,8 @@ export function registerRoutes(app: FastifyInstance) {
     return {
       ...summarise(show, eps, now),
       externalIds: getShowIds(id),
+      // every event counts, unwatched ones too: this is what a delete would remove
+      historyEvents: db.prepare('SELECT COUNT(*) FROM watch_events WHERE episode_id IN (SELECT id FROM episodes WHERE show_id = ?)').pluck().get(id) as number,
       episodes: eps.map((e) => ({ ...e, aired: isAired(e, now) })),
     };
   });

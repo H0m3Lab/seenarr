@@ -225,6 +225,11 @@ const rawRef = (item: PlexEpisode, showTitle?: string) => ({
   showRatingKey: item.grandparentRatingKey,
 });
 
+// viewCount and lastViewedAt on an episode belong to the account behind the token: the server owner, account 1. For any other
+// account only the play history says who watched. It cannot tell that someone marked an episode unwatched later.
+// Proven: test/plex-account.test.ts
+const ownerAccount = config.plexAccountId === 1;
+
 const toIso = (unixSeconds: number) => new Date(unixSeconds * 1000).toISOString();
 // Same account, episode and time give the same key, so reading a play twice adds one watch.
 const watchKey = (episodeId: number, viewedAt: number) => `${config.plexAccountId}:${episodeId}:${viewedAt}`;
@@ -299,8 +304,8 @@ export function bulkAssign(ids: number[], showId: number): { assigned: number; s
 // --- The regular sync ---
 /**
  * Full reconciliation. Merges only: Plex losing a file, or showing an episode as unwatched,
- * never changes history. "Watched" means viewCount > 0, because Plex keeps lastViewedAt on
- * episodes that have since been marked unwatched there.
+ * never changes history. For the server owner "watched" means viewCount > 0, because Plex keeps lastViewedAt on
+ * episodes that have since been marked unwatched there; for any other account it means a play in the history.
  */
 export async function syncPlex() {
   const { MediaContainer: lib } = await get<{ MediaContainer: { Directory?: { key: string; type: string }[] } }>('/library/sections');
@@ -325,7 +330,7 @@ export async function syncPlex() {
   const known = db.prepare('SELECT COUNT(*) FROM episodes WHERE in_plex = 1').pluck().get() as number;
   if (episodes.length === 0 && known > 0) throw new Error(`Plex returned no episodes but ${known} were known; changing nothing`);
 
-  const watched = episodes.filter((e) => (e.viewCount ?? 0) > 0 && e.lastViewedAt);
+  const watched = ownerAccount ? episodes.filter((e) => (e.viewCount ?? 0) > 0 && e.lastViewedAt) : episodes.filter((e) => plays.has(e.ratingKey));
   const showByKey = new Map(shows.map((s) => [s.ratingKey, s]));
   const lookups = new Map<string, ShowLookup>();
   const lookUpShows = db.transaction(() => {
@@ -357,18 +362,18 @@ export async function syncPlex() {
         counts.inPlex++;
       }
     }
-    // Each episode can have several plays. Plex's "last viewed" is added in case the play history lacks it.
+    // Each episode can have several plays. For the owner, Plex's "last viewed" is added in case the play history lacks it.
     for (const e of watched) {
       const look = lookups.get(e.grandparentRatingKey ?? '');
       const times = new Set(plays.get(e.ratingKey) ?? []);
-      times.add(e.lastViewedAt!);
+      if (ownerAccount) times.add(e.lastViewedAt!);
       for (const t of times) counts[recordPlay(e, t, look?.showId ?? null, look?.reason ?? NOT_TRACKED)]++;
     }
     // Watches kept from earlier runs, including items Plex no longer has.
-    const open = db.prepare(`SELECT source_key, occurred_at_utc, payload, show_id FROM unmatched_watches WHERE source = 'plex' AND status = 'open'`).all() as { source_key: string; occurred_at_utc: string; payload: string; show_id: number | null }[];
+    const open = db.prepare(`SELECT source_key, occurred_at_utc, payload, show_id, reason FROM unmatched_watches WHERE source = 'plex' AND status = 'open'`).all() as { source_key: string; occurred_at_utc: string; payload: string; show_id: number | null; reason: string }[];
     for (const row of open) {
       const { item } = JSON.parse(row.payload) as { item: PlexEpisode };
-      if (recordPlay(item, Date.parse(row.occurred_at_utc) / 1000, row.show_id, '') !== 'unmatched') counts.retried++;
+      if (recordPlay(item, Date.parse(row.occurred_at_utc) / 1000, row.show_id, row.reason.startsWith('On hold') ? '' : row.reason) !== 'unmatched') counts.retried++;
     }
   })();
   counts.unmatched = db.prepare(`SELECT COUNT(*) FROM unmatched_watches WHERE source = 'plex' AND status = 'open'`).pluck().get() as number;
@@ -411,13 +416,19 @@ export async function handleWebhook(hook: PlexWebhook): Promise<'ignored' | 'add
   const key = encodeURIComponent(hook.Metadata.ratingKey);
   const { MediaContainer: m } = await get<{ MediaContainer: { Metadata?: PlexEpisode[] } }>(`/library/metadata/${key}?includeGuids=1`);
   const item = m.Metadata?.[0];
-  if (!item?.viewCount || !item.lastViewedAt) return 'not_watched'; // reconciliation picks it up
+  let viewedAt = ownerAccount && item?.viewCount ? item.lastViewedAt : undefined;
+  if (item && !ownerAccount) {
+    const { MediaContainer: h } = await get<{ MediaContainer: { Metadata?: { ratingKey?: string; viewedAt?: number }[] } }>(`/status/sessions/history/all?accountID=${config.plexAccountId}&metadataItemID=${key}`);
+    // checked here too: a Plex that ignores the filter would hand us the last play of some other episode
+    viewedAt = Math.max(0, ...(h.Metadata ?? []).filter((x) => String(x.ratingKey) === String(item.ratingKey)).map((x) => x.viewedAt ?? 0)) || undefined;
+  }
+  if (!item || !viewedAt) return 'not_watched'; // reconciliation picks it up
   const { MediaContainer: g } = await get<{ MediaContainer: { Metadata?: PlexShow[] } }>(`/library/metadata/${encodeURIComponent(item.grandparentRatingKey ?? '')}?includeGuids=1`);
   const show = g.Metadata?.[0];
   if (show && db.transaction(() => findShow(show))().reason === NOT_TRACKED) await addMissingShow(show);
   return db.transaction(() => {
     const look: ShowLookup = show ? findShow(show) : { showId: null, reason: NOT_TRACKED };
-    const result = recordPlay(item, item.lastViewedAt!, look.showId, look.reason);
+    const result = recordPlay(item, viewedAt, look.showId, look.reason);
     const m2 = matchEpisode(item, look.showId);
     if (m2.episodeId !== null) db.prepare('UPDATE episodes SET in_plex = 1 WHERE id = ?').run(m2.episodeId);
     return result;

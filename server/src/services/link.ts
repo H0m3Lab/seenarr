@@ -100,9 +100,19 @@ export function linkSonarr(showId: number) {
       Number(insert.run(showId, s.season, s.number, s.season === 0 ? 'special' : 'regular', s.title, s.overview, s.air_at_utc, s.air_date, at, at).lastInsertRowid);
 
     // No metadata source for this show: Sonarr's list is the best we have.
+    // Its titles and dates are kept up to date too ("TBA" until shortly before airing), except on rows that came from TVmaze.
+    // Proven: test/phase1.test.ts "a show without metadata follows Sonarr's titles and dates".
     if (show.metadata_state === 'not_found') {
+      // A placeholder never replaces a real title, and the two dates change together.
+      const fresh = db.prepare(`UPDATE episodes SET title = COALESCE(@title, title), overview = COALESCE(@overview, overview),
+        air_at_utc = CASE WHEN @date IS NULL THEN air_at_utc ELSE @at END, air_date = COALESCE(@date, air_date), updated_at = @now
+        WHERE id = @id AND (title IS NOT COALESCE(@title, title) OR overview IS NOT COALESCE(@overview, overview)
+          OR (@date IS NOT NULL AND (air_date IS NOT @date OR air_at_utc IS NOT @at)))
+        AND NOT EXISTS (SELECT 1 FROM episode_ids i WHERE i.episode_id = episodes.id AND i.provider = 'tvmaze')`);
       for (const s of sonarr) {
         const e = bySlot.get(`${s.season}:${s.number}`);
+        const real = !!s.title && !GENERIC.test(titleKey(s.title));
+        if (e) fresh.run({ title: real || !e.title ? s.title : null, overview: s.overview, at: s.air_at_utc, date: s.air_date, now: at, id: e.id });
         link(e ? e.id : makeRow(s), s);
       }
       return;

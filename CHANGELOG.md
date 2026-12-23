@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
+### Fixed
+- Two Plex shows were on hold for every user because of a mix-up in one private library. New installs no longer get these
+  holds. Existing installs lose them too, unless plays from that show are waiting for you or were placed by hand.
+- With a `PLEX_ACCOUNT_ID` other than the server owner, the owner's viewing no longer lands in that person's history, and
+  their own plays count even if the owner never watched the episode. Plays recorded wrongly before stay; mark them unwatched by hand.
+- Deleting a show whose episodes were watched and later marked unwatched now says that it has history and asks for its name.
+- A TVmaze episode list that suddenly lost most of its episodes is not believed until it stays that way for half a day.
+- Shows that use Sonarr's episode list get Sonarr's new titles and dates ("TBA" episodes stayed unaired for ever).
+- An unplaced play keeps its first explanation after Plex removes the item.
+- Import page: the "Imported" message stays after a Prime Video import, and a Trakt import shows what is left afterwards.
+- Settings shows an error instead of "Loading" for ever when the server does not answer, and gives the address for the Plex webhook.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
@@ -163,7 +177,9 @@ First public release.
 - Docker image, example Compose file, `.env.example`, MIT license.
 - Project docs (CLAUDE.md, this changelog), CI (build, tests, Docker build, secret scan), `npm test`.
 
-[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/H0m3Lab/seenarr/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/H0m3Lab/seenarr/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/H0m3Lab/seenarr/compare/v0.2.7...v0.3.0
 [0.2.7]: https://github.com/H0m3Lab/seenarr/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/H0m3Lab/seenarr/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/H0m3Lab/seenarr/compare/v0.2.4...v0.2.5

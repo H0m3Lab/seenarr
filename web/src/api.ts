@@ -89,7 +89,7 @@ export interface Episode {
   aired: boolean;
 }
 
-export type ShowDetail = ShowSummary & { episodes: Episode[]; externalIds: Record<string, string> };
+export type ShowDetail = ShowSummary & { episodes: Episode[]; externalIds: Record<string, string>; historyEvents: number };
 
 export interface Dashboard {
   continueWatching: ShowSummary[];

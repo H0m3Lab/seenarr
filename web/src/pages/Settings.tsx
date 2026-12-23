@@ -63,14 +63,14 @@ function Connection({ source, title, detail, busy, minutes, last }: { source: 's
 // --- The page ---
 export function Settings() {
   // Refreshes every 3 seconds while a sync is running, otherwise not at all.
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ['status'],
     queryFn: () => api<Status>('/settings/status'),
     refetchInterval: (q) => (q.state.data?.sonarr.busy || q.state.data?.metadata.busy || q.state.data?.plex.busy ? 3000 : false),
   });
   // The busy flags are part of the key, so the log reloads when a sync starts or ends.
   const log = useQuery({ queryKey: ['log', data?.sonarr.busy, data?.metadata.busy, data?.plex.busy], queryFn: () => api<Run[]>('/sync-log') });
-  if (!data) return <p className="muted">Loading…</p>;
+  if (!data) return error ? <p className="error">{(error as Error).message}</p> : <p className="muted">Loading…</p>;
   const c = data.counts;
   const toReview = c.reviewOpen + c.unmatchedOpen;
 
@@ -95,6 +95,10 @@ export function Settings() {
           {data.plex.webhookConfigured ? 'Ready to receive. ' : 'Not set up yet. '}
           {data.plex.webhookLastSeen ? `Last heard from Plex: ${when(data.plex.webhookLastSeen)}.` : 'Nothing received from Plex yet.'}
           {' '}Scheduled syncs catch anything it misses.
+        </p>
+        <p className="muted">
+          Address for Plex (Settings, Webhooks): <code>{window.location.origin}/api/v1/webhooks/plex/YOUR-SECRET</code>, where
+          YOUR-SECRET is <code>PLEX_WEBHOOK_SECRET</code> from the server's settings.
         </p>
       </section>
 

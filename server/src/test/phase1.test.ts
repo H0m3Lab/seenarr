@@ -302,6 +302,55 @@ test('an empty TVmaze list never withdraws episodes that were known', async () =
   assert.equal(svc.episodesForShow(showId).length, 3);
 });
 
+test('a cut-off TVmaze list is not believed at once', async () => {
+  makeShow(420, 9420);
+  const all = Array.from({ length: 10 }, (_, i) => tvEp(4201 + i, 1, i + 1, -30 + i));
+  fake.episodes[420] = all;
+  const { showId } = await svc.addShow(420);
+  const gone = () => svc.episodesForShow(showId).filter((e) => e.orphaned).length;
+  fake.episodes[420] = all.slice(0, 3);
+  await assert.rejects(svc.refreshShow(showId), /lost most/);
+  await assert.rejects(svc.refreshShow(showId), /lost most/, 'asking again right away does not help');
+  assert.equal(gone(), 0);
+  // Still the same half a day later: then it is real.
+  db.prepare(`UPDATE settings SET value = ? WHERE key = ?`).run(`3|${iso(-1)}`, `short_list_${showId}`);
+  assert.equal(await svc.refreshShow(showId), 'ok');
+  assert.equal(gone(), 7);
+});
+
+test('linking a show to another TVmaze show by hand is not taken for a cut-off list', async () => {
+  makeShow(430, 9430);
+  makeShow(431, 9431);
+  fake.episodes[430] = Array.from({ length: 10 }, (_, i) => tvEp(4301 + i, 1, i + 1, -30 + i));
+  fake.episodes[431] = Array.from({ length: 3 }, (_, i) => tvEp(4311 + i, 1, i + 1, -30 + i));
+  const { showId } = await svc.addShow(430);
+  db.prepare(`UPDATE shows SET metadata_state = 'needs_review', metadata_policy = 'ignore_id_conflicts' WHERE id = ?`).run(showId);
+  db.prepare(`DELETE FROM show_ids WHERE show_id = ?`).run(showId);
+  db.prepare(`INSERT INTO show_ids (show_id, provider, external_id) VALUES (?, 'tvmaze', '431')`).run(showId);
+  assert.equal(await svc.refreshShow(showId), 'ok');
+});
+
+test('a show without metadata follows Sonarr\'s titles and dates', async () => {
+  const id = Number(db.prepare(`INSERT INTO shows (title, sort_title, tracking_state, metadata_state, metadata_policy, created_at, updated_at)
+    VALUES ('ZZTEST tba', 'zztest tba', 'following', 'not_found', 'sonarr_only', '2026-01-01', '2026-01-01')`).run().lastInsertRowid);
+  const { linkSonarr } = await import('../services/link.js');
+  const cols = (db.pragma('table_info(sonarr_episodes)') as { name: string; notnull: number; dflt_value: unknown; pk: number }[]);
+  const put = (title: string | null, airDate: string | null) => {
+    db.prepare('DELETE FROM sonarr_episodes WHERE show_id = ?').run(id);
+    const row: Record<string, unknown> = { show_id: id, season: 1, number: 1, title, air_date: airDate };
+    for (const c of cols) if (c.notnull && !c.dflt_value && row[c.name] == null && !c.pk) row[c.name] = 0;
+    if (cols.some((c) => c.pk && c.name === 'sonarr_id')) row.sonarr_id = 990001;
+    const names = Object.keys(row);
+    db.prepare(`INSERT INTO sonarr_episodes (${names.join(',')}) VALUES (${names.map(() => '?').join(',')})`).run(...names.map((n) => row[n]));
+    linkSonarr(id);
+    return db.prepare('SELECT title, air_date FROM episodes WHERE show_id = ?').all(id);
+  };
+  assert.deepEqual(put('TBA', null), [{ title: 'TBA', air_date: null }]);
+  assert.deepEqual(put('The Real Name', '2026-05-01'), [{ title: 'The Real Name', air_date: '2026-05-01' }]);
+  assert.deepEqual(put(null, null), [{ title: 'The Real Name', air_date: '2026-05-01' }], 'an empty answer wipes nothing');
+  assert.deepEqual(put('Episode 1', '2026-05-08'), [{ title: 'The Real Name', air_date: '2026-05-08' }], 'a placeholder never replaces a real title');
+});
+
 test('a show TVmaze has no episodes for yet is fine, and one Sonarr already fills keeps its episodes', async () => {
   makeShow(411, 9411, 'In Development');
   fake.episodes[411] = [];

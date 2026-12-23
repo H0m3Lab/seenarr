@@ -212,5 +212,10 @@ export async function applyTrakt(folder: string) {
       })) added++;
     }
   })();
-  return { added, showsAdded, showsNotFound, ...summarise(plan), backup: path.basename(backup) };
+  // Planned once more, so the page shows what is left now. The watches are in already: a problem here must not look like a failed import.
+  let left = plan;
+  try {
+    left = buildPlan(folder);
+  } catch { /* the plan from before the import still describes the export */ }
+  return { added, showsAdded, showsNotFound, ...summarise(left), backup: path.basename(backup) };
 }

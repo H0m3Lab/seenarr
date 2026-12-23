@@ -109,7 +109,7 @@ export function ImportPage() {
 
   const run = useMutation({
     mutationFn: () => post<Preview>('/imports/prime/preview', { file: chosen }),
-    onMutate: () => { setError(''); setApplied(null); },
+    onMutate: () => setError(''),
     onSuccess: setPreview,
     onError: (e) => setError((e as Error).message),
   });
@@ -151,7 +151,7 @@ export function ImportPage() {
           {!files.data?.length && <option value="">No files in the imports folder</option>}
           {files.data?.map((f) => <option key={f.file} value={f.file}>{f.file} ({Math.round(f.bytes / 1024)} KB)</option>)}
         </select>
-        <button className="primary" disabled={!chosen || busy} onClick={() => run.mutate()}>{run.isPending ? 'Checking…' : 'Preview'}</button>
+        <button className="primary" disabled={!chosen || busy} onClick={() => { setApplied(null); run.mutate(); }}>{run.isPending ? 'Checking…' : 'Preview'}</button>
         {preview && <button className="primary" disabled={busy || !preview.toAdd} onClick={confirmApply}>{apply.isPending ? 'Importing…' : `Import ${preview.toAdd}`}</button>}
       </div>
       {error && <p className="error">{error}</p>}

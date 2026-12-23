@@ -118,11 +118,12 @@ export function ShowPage() {
   // Asks once, and asks you to type the name when there is watch history to lose.
   const deleteShow = () => {
     const watched = show.episodes.filter((e) => e.state === 'watched').length;
-    const warning = watched
-      ? `Delete ${show.title}?\n\nThis removes the show and its watch history (${watched} watched episode${watched === 1 ? '' : 's'}) from Seenarr. Sonarr and Plex syncs won't bring it back; adding it again through Add Show will.`
+    const history = show.historyEvents > 0;   // also when every episode was marked unwatched later
+    const warning = history
+      ? `Delete ${show.title}?\n\nThis removes the show and its watch history (${watched} watched episode${watched === 1 ? '' : 's'}, ${show.historyEvents} history entr${show.historyEvents === 1 ? 'y' : 'ies'}) from Seenarr. Sonarr and Plex syncs won't bring it back; adding it again through Add Show will.`
       : `Delete ${show.title}?\n\nIt has no watch history. Sonarr and Plex syncs won't bring it back; adding it again through Add Show will.`;
     if (!confirm(warning)) return;
-    if (watched && prompt(`Type the show's name to confirm:\n\n${show.title}`)?.trim().toLowerCase() !== show.title.toLowerCase()) {
+    if (history && prompt(`Type the show's name to confirm:\n\n${show.title}`)?.trim().toLowerCase() !== show.title.toLowerCase()) {
       setActionError("The name didn't match, so nothing was deleted.");
       return;
     }

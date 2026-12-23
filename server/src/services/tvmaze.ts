@@ -4,7 +4,7 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
-import { db, nowIso, toUtc } from '../db.js';
+import { db, getSetting, nowIso, setSetting, toUtc } from '../db.js';
 import { fetchRetry, HttpError } from '../http.js';
 import { addShowIds, closeReview, createShow, findShowsByIds, forgetDeletedIds, getShowIds, openReview, sortTitle } from './identity.js';
 import { linkSonarr } from './link.js';
@@ -188,6 +188,8 @@ function applyEpisodes(showId: number, list: TvmEpisode[]) {
   return { added, orphaned };
 }
 
+const SHORT_LIST_WAIT_MS = 12 * 3600000;
+
 // --- Refreshing one show ---
 // Proven for an empty list: test/phase1.test.ts "an empty TVmaze list never withdraws episodes that were known".
 /** Fetch and merge one show. Provider failures throw and leave existing data untouched. */
@@ -240,6 +242,24 @@ export async function refreshShow(showId: number): Promise<'ok' | 'not_found' | 
         return 'not_found' as const;
       }
     }
+    // A list that lost most of its episodes is more likely cut off than real. It is believed when TVmaze still says the same
+    // half a day later. The error keeps the old version number, so every metadata pass asks again.
+    // Proven: test/phase1.test.ts "a cut-off TVmaze list is not believed at once".
+    const shortKey = `short_list_${showId}`;
+    const listed = db.prepare(`SELECT i.external_id FROM episodes e JOIN episode_ids i ON i.episode_id = e.id AND i.provider = 'tvmaze'
+      WHERE e.show_id = ? AND e.orphaned = 0`).pluck().all(showId) as string[];
+    const now = new Set(episodes.map((e) => String(e.id)));
+    const lost = listed.filter((id) => !now.has(id)).length;
+    // Only for the TVmaze show it already had: linking it to another one by hand replaces the whole list on purpose.
+    const state = db.prepare('SELECT metadata_state FROM shows WHERE id = ?').pluck().get(showId);
+    if (state === 'ok' && ids.tvmaze === String(show.id) && lost >= 4 && lost > listed.length / 2) {
+      const [size, since] = getSetting(shortKey, '').split('|');
+      if (size !== String(episodes.length) || !(Date.now() - Date.parse(since) > SHORT_LIST_WAIT_MS)) {
+        if (size !== String(episodes.length)) setSetting(shortKey, `${episodes.length}|${nowIso()}`);
+        return 'short' as const;
+      }
+    }
+    if (getSetting(shortKey, '')) setSetting(shortKey, '');
     const problems = addShowIds(showId, externalIds(show), policy !== 'auto');
     if (problems.length) {
       setState.run('needs_review', nowIso(), nowIso(), showId);
@@ -258,6 +278,7 @@ export async function refreshShow(showId: number): Promise<'ok' | 'not_found' | 
     applyEpisodes(showId, episodes);
     return 'ok' as const;
   })();
+  if (result === 'short') throw new Error(`TVmaze's list for show ${show.id} lost most of its episodes; changing nothing until it stays that way for half a day`);
   linkSonarr(showId);
   return result;
 }
